@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -77,7 +78,7 @@ export function AdminEcosystemTab() {
 
   useEffect(() => {
     (async () => {
-      const { data } = await supabase.from("universities").select("id,name,short_name,city").order("name");
+      const { data } = await untypedSupabase.from("universities").select("id,name,short_name,city").order("name");
       if (data && data.length > 0) {
         setUniversities(
           data.map((u, idx) => ({
@@ -103,7 +104,7 @@ export function AdminEcosystemTab() {
       city: newUni.city.trim(),
     };
 
-    const { data, error } = await supabase.from("universities").insert(payload).select("id,name,short_name,city").single();
+    const { data, error } = await untypedSupabase.from("universities").insert(payload).select("id,name,short_name,city").single();
     if (error) {
       // Fall back cleanly if offline/demo RLS blocks write
       setUniversities((prev) => [
@@ -157,7 +158,7 @@ export function AdminEcosystemTab() {
     try {
       const targetUniversity = profile?.university_id || universities[0]?.id;
       if (user?.id && targetUniversity) {
-        await supabase.from("announcements").insert({
+        await untypedSupabase.from("announcements").insert({
           title: `[Safety Alert] ${emergencyTitle.trim()}`,
           body: emergencyBody.trim(),
           priority: "high",

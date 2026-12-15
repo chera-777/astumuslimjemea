@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import { ASTU_DEPARTMENTS } from "@/lib/astuDepartments";
 import {
@@ -381,7 +382,7 @@ export async function loadMyVerification(
     return { record: mine, auditLogs: logs };
   }
 
-  const { data: recData, error: recError } = await supabase
+  const { data: recData, error: recError } = await untypedSupabase
     .from("student_verifications")
     .select("*")
     .eq("user_id", userId)
@@ -396,7 +397,7 @@ export async function loadMyVerification(
     return { record: null, auditLogs: [] };
   }
 
-  const { data: logsData } = await supabase
+  const { data: logsData } = await untypedSupabase
     .from("verification_audit_logs")
     .select("*")
     .eq("verification_id", record.id)

@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -104,20 +105,20 @@ export function CommunityManager() {
       if (dialog === "group") {
         if (!groupForm.name.trim() || !groupForm.university_id) throw new Error("Choose a university and enter a group name.");
         const values = { ...groupForm, name: groupForm.name.trim(), focus_tags: tags(groupForm.focus_tags), activities: tags(groupForm.activities), description: groupForm.description.trim() || null, academic_year: groupForm.academic_year.trim() || null, department: groupForm.department || null };
-        const result = groupId ? await supabase.from("student_groups").update(values).eq("id", groupId).select("id").single() : await supabase.from("student_groups").insert(values).select("id").single();
+        const result = groupId ? await untypedSupabase.from("student_groups").update(values).eq("id", groupId).select("id").single() : await untypedSupabase.from("student_groups").insert(values).select("id").single();
         if (result.error) throw result.error;
       } else if (dialog === "member") {
         const student = data.students.find(p => p.id === memberForm.user_id);
         if (!selectedGroup || !student) throw new Error("Choose a group and student.");
         const issue = membershipError(selectedGroup, student, data.members.filter(m => m.group_id === selectedGroup.id).length);
         if (issue) throw new Error(issue);
-        const { error } = await supabase.from("group_members").insert(memberForm);
+        const { error } = await untypedSupabase.from("group_members").insert(memberForm);
         if (error) throw error;
       } else if (dialog === "volunteer") {
         const student = data.students.find(p => p.id === volunteerForm.user_id);
         if (!student || student.university_id !== volunteerForm.university_id) throw new Error("Choose a student in this university.");
         if (data.volunteers.some(v => v.user_id === student.id && v.period === volunteerForm.period)) throw new Error("Student is already registered for this period.");
-        const { error } = await supabase.from("khadim_registrations").insert({ ...volunteerForm, preferred_roles: [], is_approved: true });
+        const { error } = await untypedSupabase.from("khadim_registrations").insert({ ...volunteerForm, preferred_roles: [], is_approved: true });
         if (error) throw error;
       } else if (dialog === "shift") {
         const volunteer = data.volunteers.find(v => v.id === shiftForm.khadim_id);
@@ -125,12 +126,12 @@ export function CommunityManager() {
         if (!volunteer || !student || !shiftForm.assigned_date) throw new Error("Choose a registered volunteer and a shift date.");
         const issue = shiftUniversityError(shiftForm.university_id, volunteer, student);
         if (issue) throw new Error(issue);
-        const result = shiftId ? await supabase.from("khadim_schedule").update(shiftForm).eq("id", shiftId).select("id").single() : await supabase.from("khadim_schedule").insert(shiftForm).select("id").single();
+        const result = shiftId ? await untypedSupabase.from("khadim_schedule").update(shiftForm).eq("id", shiftId).select("id").single() : await untypedSupabase.from("khadim_schedule").insert(shiftForm).select("id").single();
         if (result.error) throw result.error;
       } else if (dialog === "auto-groups") {
         if (previewAutoGroups.length === 0) throw new Error("No unassigned students found for this university & gender.");
         for (const grp of previewAutoGroups) {
-          const { data: created, error: grpErr } = await supabase
+          const { data: created, error: grpErr } = await untypedSupabase
             .from("student_groups")
             .insert({
               name: grp.name,
@@ -145,7 +146,7 @@ export function CommunityManager() {
           if (grpErr) throw grpErr;
           if (created) {
             const memberRows = grp.members.map(m => ({ group_id: created.id, user_id: m.user_id, role: m.role }));
-            const { error: memErr } = await supabase.from("group_members").insert(memberRows);
+            const { error: memErr } = await untypedSupabase.from("group_members").insert(memberRows);
             if (memErr) throw memErr;
           }
         }
@@ -154,7 +155,7 @@ export function CommunityManager() {
         const planned = generateFairKhadimSchedule({
           universityId: autoShiftForm.university_id,
           volunteers: data.volunteers.filter(v => v.university_id === autoShiftForm.university_id),
-          existingShifts: data.shifts.filter(s => s.university_id === autoShiftForm.university_id),
+          existingShifts: data.shifts.filter(s => s.university_id === autoShiftForm.university_id) as Parameters<typeof generateFairKhadimSchedule>[0]["existingShifts"],
           startDate: autoShiftForm.startDate,
           daysCount: Math.max(1, Math.min(14, Number(autoShiftForm.daysCount) || 3)),
           roles: SERVICE_ROLES.map(r => r.id),
@@ -162,7 +163,7 @@ export function CommunityManager() {
           maxPerRolePerDay: Math.max(1, Math.min(4, Number(autoShiftForm.maxPerRolePerDay) || 1)),
         });
         if (planned.length === 0) throw new Error("No approved volunteers available for this university.");
-        const { error } = await supabase.from("khadim_schedule").insert(planned);
+        const { error } = await untypedSupabase.from("khadim_schedule").insert(planned);
         if (error) throw error;
       }
       toast.success("Saved to your university records"); setDialog(null); await load();
@@ -171,13 +172,13 @@ export function CommunityManager() {
   };
   const deleteRecord = async () => {
     if (!deletion) return; setSaving(true);
-    const { error } = await supabase.from(deletion.kind === "member" ? "group_members" : "khadim_schedule").delete().eq("id", deletion.id);
+    const { error } = await untypedSupabase.from(deletion.kind === "member" ? "group_members" : "khadim_schedule").delete().eq("id", deletion.id);
     setSaving(false);
     if (error) return toast.error(error.message);
     toast.success(deletion.kind === "member" ? "Member removed" : "Shift cancelled"); setDeletion(null); await load();
   };
   const updateRole = async (id: string, role: string) => {
-    const { error } = await supabase.from("group_members").update({ role }).eq("id", id);
+    const { error } = await untypedSupabase.from("group_members").update({ role }).eq("id", id);
     if (error) return toast.error(error.message);
     await load();
   };
@@ -213,7 +214,7 @@ export function CommunityManager() {
           const v = data.volunteers.find(v => v.id === s.khadim_id);
           return <Card key={s.id}><CardContent className="p-4 flex flex-wrap justify-between gap-4"><div className="min-w-0"><p className="font-semibold break-words">{v ? studentName(v.user_id) : "Volunteer unavailable"}</p><p className="text-sm text-muted-foreground mt-1">{s.assigned_date} · {uniName(s.university_id)} · {s.meal_type}</p><p className="text-sm text-primary mt-2">{SERVICE_ROLES.find(r => r.id === s.assigned_role)?.label ?? s.assigned_role}</p></div><div className="flex gap-1"><Button variant="ghost" size="icon" aria-label={`Edit shift on ${s.assigned_date}`} onClick={() => editShift(s)}><Pencil /></Button><Button variant="ghost" size="icon" aria-label={`Cancel shift on ${s.assigned_date}`} onClick={() => setDeletion({ kind: "shift", id: s.id })}><Trash2 className="text-destructive" /></Button></div></CardContent></Card>;
         })}</TabsContent>
-        <TabsContent value="volunteers" className="space-y-3">{visibleVolunteers.length === 0 && <EmptyState icon={Users} title="No registered volunteers" description="Students can register from Khadims, or an Admin can add an existing student." />}{visibleVolunteers.map(v => <Card key={v.id}><CardContent className="p-4 flex flex-wrap justify-between gap-3"><div><p className="font-medium">{studentName(v.user_id)}</p><p className="text-xs text-muted-foreground mt-1">{uniName(v.university_id)} · {v.period}</p><p className="text-sm text-muted-foreground mt-2">{v.availability_notes}</p></div><Button variant={v.is_approved ? "secondary" : "outline"} onClick={async () => { const { error } = await supabase.from("khadim_registrations").update({ is_approved: !v.is_approved }).eq("id", v.id); if (error) toast.error(error.message); else await load(); }}>{v.is_approved ? "Approved" : "Approve"}</Button></CardContent></Card>)}</TabsContent>
+        <TabsContent value="volunteers" className="space-y-3">{visibleVolunteers.length === 0 && <EmptyState icon={Users} title="No registered volunteers" description="Students can register from Khadims, or an Admin can add an existing student." />}{visibleVolunteers.map(v => <Card key={v.id}><CardContent className="p-4 flex flex-wrap justify-between gap-3"><div><p className="font-medium">{studentName(v.user_id)}</p><p className="text-xs text-muted-foreground mt-1">{uniName(v.university_id)} · {v.period}</p><p className="text-sm text-muted-foreground mt-2">{v.availability_notes}</p></div><Button variant={v.is_approved ? "secondary" : "outline"} onClick={async () => { const { error } = await untypedSupabase.from("khadim_registrations").update({ is_approved: !v.is_approved }).eq("id", v.id); if (error) toast.error(error.message); else await load(); }}>{v.is_approved ? "Approved" : "Approve"}</Button></CardContent></Card>)}</TabsContent>
       </Tabs>
     </>}
     <Dialog open={dialog !== null} onOpenChange={o => { if (!o && !saving) setDialog(null); }}><DialogContent className="max-w-lg max-h-[88dvh] overflow-y-auto"><DialogHeader><DialogTitle>{dialog === "group" ? groupId ? "Edit group" : "Create group" : dialog === "member" ? "Add group member" : dialog === "volunteer" ? "Register volunteer" : dialog === "auto-groups" ? "Auto-form 14-student annual groups" : dialog === "auto-shifts" ? "Generate balanced Khadim shifts" : shiftId ? "Edit shift" : "Book Khadim shift"}</DialogTitle><DialogDescription>University records</DialogDescription></DialogHeader><form onSubmit={save} className="space-y-4">

@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -18,7 +19,7 @@ async function resolveIdentifierToEmail(rawIdentifier: string): Promise<string> 
     return trimmed.toLowerCase();
   }
   try {
-    const { data, error } = await supabase.rpc("resolve_staff_login_email", {
+    const { data, error } = await untypedSupabase.rpc("resolve_staff_login_email", {
       _identifier: trimmed,
     });
     if (!error && typeof data === "string" && data.includes("@")) {
@@ -82,7 +83,7 @@ function StaffCredentialsForm({
         throw new Error("Could not verify your account. Please sign in again.");
       }
 
-      const { data: roleRows, error: roleError } = await supabase
+      const { data: roleRows, error: roleError } = await untypedSupabase
         .from("user_roles")
         .select("role")
         .eq("user_id", user.id);
@@ -94,8 +95,8 @@ function StaffCredentialsForm({
       let loadedMemberships: UnitMembershipRecord[] = [];
       try {
         const [profRes, memRes] = await Promise.all([
-          supabase.from("profiles").select("is_active").eq("id", user.id).maybeSingle(),
-          supabase
+          untypedSupabase.from("profiles").select("is_active").eq("id", user.id).maybeSingle(),
+          untypedSupabase
             .from("unit_memberships")
             .select("id, user_id, university_id, unit_id, portal_kind, division, position_role, custom_title, permissions, is_active, portal_units(slug, name)")
             .eq("user_id", user.id)

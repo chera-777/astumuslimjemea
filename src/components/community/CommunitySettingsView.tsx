@@ -558,7 +558,7 @@ export function CommunitySettingsView() {
                 value={ps.profilePhotoVisibility}
                 onValueChange={(val) =>
                   void updatePrivacySettings({
-                    profilePhotoVisibility: val as "everyone" | "university" | "contacts",
+                    profilePhotoVisibility: val as "everyone" | "university",
                   })
                 }
               >

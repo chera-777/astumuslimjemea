@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo, ReactNode } from "react";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
@@ -140,9 +141,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const promise = (async () => {
       try {
         const [profileResult, roleResult, membershipResult] = await Promise.all([
-          supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
-          supabase.from("user_roles").select("role").eq("user_id", userId),
-          supabase
+          untypedSupabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+          untypedSupabase.from("user_roles").select("role").eq("user_id", userId),
+          untypedSupabase
             .from("unit_memberships")
             .select("id, user_id, university_id, unit_id, portal_kind, division, position_role, custom_title, permissions, is_active, portal_units(slug, name)")
             .eq("user_id", userId)

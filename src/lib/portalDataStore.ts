@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import type { GenderDivision } from "@/lib/portalWorkflows";
 import type { PermissionMap, PortalKind, PositionRole } from "@/lib/portalRBAC";
@@ -80,7 +81,7 @@ const DEFAULT_UNITS: Omit<PortalUnitRecord, "university_id">[] = [
 
 export async function fetchPortalUnits(universityId?: string | null): Promise<PortalUnitRecord[]> {
   if (isSupabaseConfigured && universityId) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("portal_units")
       .select("*")
       .eq("university_id", universityId)
@@ -108,7 +109,7 @@ export async function createPortalUnit(params: {
   }
 
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("portal_units")
       .insert({
         university_id: params.universityId,
@@ -148,7 +149,7 @@ export async function createPortalUnit(params: {
 
 export async function fetchPortalStaffDirectory(): Promise<StaffDirectoryMember[]> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase.rpc("portal_staff_directory");
+    const { data, error } = await untypedSupabase.rpc("portal_staff_directory");
     if (!error && Array.isArray(data)) {
       return data as StaffDirectoryMember[];
     }
@@ -197,7 +198,7 @@ const DEFAULT_REPORTS: SectorReportRow[] = [
 
 export async function fetchSectorDirectives(universityId?: string | null, sectorSlug?: string): Promise<SectorDirectiveRow[]> {
   if (isSupabaseConfigured && universityId) {
-    let query = supabase.from("sector_directives").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
+    let query = untypedSupabase.from("sector_directives").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
     if (sectorSlug) query = query.eq("sector_slug", sectorSlug);
     const { data, error } = await query;
     if (!error && data) {
@@ -219,7 +220,7 @@ export async function saveSectorDirective(params: {
   assignedBy?: string | null;
 }): Promise<SectorDirectiveRow> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("sector_directives")
       .insert({
         university_id: params.universityId,
@@ -256,7 +257,7 @@ export async function saveSectorDirective(params: {
 
 export async function updateDirectiveStatus(id: string, status: SectorDirectiveRow["status"]) {
   if (isSupabaseConfigured) {
-    const { error } = await supabase.from("sector_directives").update({ status }).eq("id", id);
+    const { error } = await untypedSupabase.from("sector_directives").update({ status }).eq("id", id);
     if (!error) {
       emitSync("directives");
       return;
@@ -268,7 +269,7 @@ export async function updateDirectiveStatus(id: string, status: SectorDirectiveR
 
 export async function fetchSectorReports(universityId?: string | null, sectorSlug?: string): Promise<SectorReportRow[]> {
   if (isSupabaseConfigured && universityId) {
-    let query = supabase.from("sector_reports").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
+    let query = untypedSupabase.from("sector_reports").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
     if (sectorSlug) query = query.eq("sector_slug", sectorSlug);
     const { data, error } = await query;
     if (!error && data) {
@@ -289,7 +290,7 @@ export async function submitSectorReport(params: {
   authorId?: string | null;
 }): Promise<SectorReportRow> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("sector_reports")
       .insert({
         university_id: params.universityId,
@@ -330,7 +331,7 @@ export async function reviewSectorReport(params: {
   reviewerId?: string | null;
 }) {
   if (isSupabaseConfigured) {
-    const { error } = await supabase
+    const { error } = await untypedSupabase
       .from("sector_reports")
       .update({
         review_status: params.status,
@@ -384,7 +385,7 @@ const DEFAULT_ACADEMIC: AcademicProgramItem[] = [
 
 export async function fetchAcademicPrograms(universityId?: string | null): Promise<AcademicProgramItem[]> {
   if (isSupabaseConfigured && universityId) {
-    const { data, error } = await supabase.from("academic_programs").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
+    const { data, error } = await untypedSupabase.from("academic_programs").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
     if (!error && data && data.length > 0) return data as AcademicProgramItem[];
   }
   return readLocal<AcademicProgramItem[]>("astu:academic_programs", DEFAULT_ACADEMIC);
@@ -392,7 +393,7 @@ export async function fetchAcademicPrograms(universityId?: string | null): Promi
 
 export async function createAcademicProgram(params: Omit<AcademicProgramItem, "id" | "downloads_count"> & { universityId: string; createdBy?: string | null }): Promise<AcademicProgramItem> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("academic_programs")
       .insert({
         university_id: params.universityId,
@@ -454,7 +455,7 @@ const DEFAULT_ISLAMIC_RESOURCES: IslamicResourceItem[] = [
 
 export async function fetchIslamicResources(universityId?: string | null): Promise<IslamicResourceItem[]> {
   if (isSupabaseConfigured && universityId) {
-    const { data, error } = await supabase.from("islamic_resources_items").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
+    const { data, error } = await untypedSupabase.from("islamic_resources_items").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
     if (!error && data && data.length > 0) return data as IslamicResourceItem[];
   }
   return readLocal<IslamicResourceItem[]>("astu:islamic_resources", DEFAULT_ISLAMIC_RESOURCES);
@@ -462,7 +463,7 @@ export async function fetchIslamicResources(universityId?: string | null): Promi
 
 export async function createIslamicResource(params: Omit<IslamicResourceItem, "id"> & { universityId: string; createdBy?: string | null }): Promise<IslamicResourceItem> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("islamic_resources_items")
       .insert({
         university_id: params.universityId,
@@ -531,8 +532,8 @@ const DEFAULT_LEDGER: FinancialLedgerItem[] = [
 export async function fetchFinancialData(universityId?: string | null): Promise<{ campaigns: FinancialCampaignItem[]; ledger: FinancialLedgerItem[] }> {
   if (isSupabaseConfigured && universityId) {
     const [{ data: camps }, { data: ledg }] = await Promise.all([
-      supabase.from("financial_campaigns").select("*").eq("university_id", universityId).eq("is_active", true).order("created_at", { ascending: true }),
-      supabase.from("financial_ledger_entries").select("*").eq("university_id", universityId).order("created_at", { ascending: false }).limit(25),
+      untypedSupabase.from("financial_campaigns").select("*").eq("university_id", universityId).eq("is_active", true).order("created_at", { ascending: true }),
+      untypedSupabase.from("financial_ledger_entries").select("*").eq("university_id", universityId).order("created_at", { ascending: false }).limit(25),
     ]);
     if ((camps && camps.length > 0) || (ledg && ledg.length > 0)) {
       return {
@@ -557,7 +558,7 @@ export async function createFinancialCampaign(params: {
 }): Promise<FinancialCampaignItem> {
   const slug = params.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `fund-${Date.now()}`;
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("financial_campaigns")
       .insert({
         university_id: params.universityId,
@@ -600,7 +601,7 @@ export async function createLedgerEntry(params: {
   recordedBy?: string | null;
 }): Promise<FinancialLedgerItem> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("financial_ledger_entries")
       .insert({
         university_id: params.universityId,
@@ -658,7 +659,7 @@ const DEFAULT_WELFARE: WelfareItemRow[] = [
 
 export async function fetchWelfareItems(universityId?: string | null): Promise<WelfareItemRow[]> {
   if (isSupabaseConfigured && universityId) {
-    const { data, error } = await supabase.from("welfare_items").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
+    const { data, error } = await untypedSupabase.from("welfare_items").select("*").eq("university_id", universityId).order("created_at", { ascending: false });
     if (!error && data && data.length > 0) return data as WelfareItemRow[];
   }
   return readLocal<WelfareItemRow[]>("astu:welfare_items", DEFAULT_WELFARE);
@@ -666,7 +667,7 @@ export async function fetchWelfareItems(universityId?: string | null): Promise<W
 
 export async function createWelfareItem(params: Omit<WelfareItemRow, "id" | "created_at"> & { universityId: string; createdBy?: string | null }): Promise<WelfareItemRow> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("welfare_items")
       .insert({
         university_id: params.universityId,
@@ -698,7 +699,7 @@ export async function createWelfareItem(params: Omit<WelfareItemRow, "id" | "cre
 
 export async function updateWelfareStatus(id: string, status: WelfareItemRow["status"]) {
   if (isSupabaseConfigured) {
-    const { error } = await supabase.from("welfare_items").update({ status }).eq("id", id);
+    const { error } = await untypedSupabase.from("welfare_items").update({ status }).eq("id", id);
     if (!error) {
       emitSync("welfare");
       return;
@@ -732,7 +733,7 @@ const DEFAULT_NEWS: PortalNewsItem[] = [
 
 export async function fetchPortalNews(universityId?: string | null): Promise<PortalNewsItem[]> {
   if (isSupabaseConfigured && universityId) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("news")
       .select("id, title, summary, category, is_featured, created_at")
       .eq("university_id", universityId)
@@ -762,7 +763,7 @@ export async function publishPortalNews(params: {
   authorId?: string | null;
 }): Promise<PortalNewsItem> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("news")
       .insert({
         university_id: params.universityId,
@@ -881,8 +882,8 @@ const DEFAULT_ELECTIONS: IntegratedElection[] = [
 export async function fetchElectionsWithCandidates(universityId?: string | null): Promise<IntegratedElection[]> {
   if (isSupabaseConfigured && universityId) {
     const [{ data: els, error }, { data: cands }] = await Promise.all([
-      supabase.from("elections").select("*").eq("university_id", universityId).order("voting_date", { ascending: true }),
-      supabase.from("election_candidates").select("*"),
+      untypedSupabase.from("elections").select("*").eq("university_id", universityId).order("voting_date", { ascending: true }),
+      untypedSupabase.from("election_candidates").select("*"),
     ]);
     if (!error && els && els.length > 0) {
       return els.map((e) => ({
@@ -908,7 +909,7 @@ export async function saveElection(params: {
   createdBy?: string | null;
 }): Promise<IntegratedElection> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("elections")
       .insert({
         university_id: params.universityId,
@@ -955,7 +956,7 @@ export async function addElectionCandidate(params: {
   manifesto: string;
 }): Promise<IntegratedCandidate> {
   if (isSupabaseConfigured) {
-    const { data, error } = await supabase
+    const { data, error } = await untypedSupabase
       .from("election_candidates")
       .insert({
         election_id: params.electionId,
@@ -993,7 +994,7 @@ export async function addElectionCandidate(params: {
 
 export async function updateElectionPhase(electionId: string, nextPhase: ElectionPhaseSlug) {
   if (isSupabaseConfigured) {
-    const { error } = await supabase.from("elections").update({ phase: nextPhase }).eq("id", electionId);
+    const { error } = await untypedSupabase.from("elections").update({ phase: nextPhase }).eq("id", electionId);
     if (!error) {
       emitSync("elections");
       return;
@@ -1009,7 +1010,7 @@ export async function castVerifiedVote(params: {
   userId?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
   if (isSupabaseConfigured) {
-    const { error } = await supabase.rpc("cast_election_vote", {
+    const { error } = await untypedSupabase.rpc("cast_election_vote", {
       _election_id: params.electionId,
       _candidate_id: params.candidateId,
     });

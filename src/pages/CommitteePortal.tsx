@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { SEO } from "@/components/SEO";
@@ -186,24 +187,24 @@ export default function CommitteePortal() {
 
     if (isSupabaseConfigured && profile?.university_id) {
       const [{ data: annRows }, { data: regRows }, { data: decRows }, { data: reqRows }] = await Promise.all([
-        supabase
+        untypedSupabase
           .from("announcements")
           .select("id,title,body,pinned,created_at")
           .eq("university_id", profile.university_id)
           .order("created_at", { ascending: false })
           .limit(6),
-        supabase
+        untypedSupabase
           .from("khadim_registrations")
           .select("id,user_id,university_id,period,is_approved,preferred_roles")
           .eq("university_id", profile.university_id)
           .limit(50),
-        supabase
+        untypedSupabase
           .from("committee_decisions")
           .select("*")
           .eq("university_id", profile.university_id)
           .order("created_at", { ascending: false })
           .limit(15),
-        supabase
+        untypedSupabase
           .from("service_requests")
           .select("id,subject,details,service,status,created_at")
           .eq("university_id", profile.university_id)
@@ -353,7 +354,7 @@ export default function CommitteePortal() {
     const target = volunteers.find((v) => v.id === volId);
     const nextVal = !target?.is_approved;
     if (isSupabaseConfigured && profile?.university_id && !volId.startsWith("v-")) {
-      await supabase.from("khadim_registrations").update({ is_approved: nextVal }).eq("id", volId);
+      await untypedSupabase.from("khadim_registrations").update({ is_approved: nextVal }).eq("id", volId);
     }
     setVolunteers((prev) =>
       prev.map((v) => (v.id === volId ? { ...v, is_approved: nextVal } : v))
@@ -384,7 +385,7 @@ export default function CommitteePortal() {
       if (isSupabaseConfigured && profile?.university_id && plan.some((p) => !p.khadim_id.startsWith("v-"))) {
         const dbRows = plan.filter((p) => !p.khadim_id.startsWith("v-"));
         if (dbRows.length > 0) {
-          await supabase.from("khadim_schedule").insert(dbRows);
+          await untypedSupabase.from("khadim_schedule").insert(dbRows);
         }
       }
 
@@ -411,7 +412,7 @@ export default function CommitteePortal() {
     e.preventDefault();
     if (!newGrievance.subject.trim()) return toast.error("Enter grievance subject.");
     if (isSupabaseConfigured && user?.id && profile?.university_id) {
-      await supabase.from("service_requests").insert({
+      await untypedSupabase.from("service_requests").insert({
         university_id: profile.university_id,
         user_id: user.id,
         service: newGrievance.category,
@@ -445,7 +446,7 @@ export default function CommitteePortal() {
     }
     const uniId = profile?.university_id || "astu";
     if (isSupabaseConfigured && user?.id && profile?.university_id) {
-      await supabase.from("announcements").insert({
+      await untypedSupabase.from("announcements").insert({
         title: newAnnounce.title.trim(),
         body: newAnnounce.body.trim(),
         audience: division,
@@ -485,7 +486,7 @@ export default function CommitteePortal() {
     const outcome = vFor >= vAgainst ? "Passed" : "Tabled";
 
     if (isSupabaseConfigured && user?.id && profile?.university_id) {
-      await supabase.from("committee_decisions").insert({
+      await untypedSupabase.from("committee_decisions").insert({
         university_id: profile.university_id,
         committee_slug: committeeSlug,
         division,

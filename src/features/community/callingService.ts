@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 import {
   applyCallStatusTransition,
@@ -321,7 +322,7 @@ export const callingService = {
           .select("*")
           .eq("call_id", callId);
 
-        const { data: directory } = await supabase.rpc("get_community_directory");
+        const { data: directory } = await untypedSupabase.rpc("get_community_directory");
         const dirMap = new Map<string, { full_name: string }>();
         for (const d of directory ?? []) {
           dirMap.set(d.id, { full_name: d.full_name });

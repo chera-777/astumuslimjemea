@@ -124,11 +124,11 @@ function normalizeChannelSettings(raw: unknown): ChannelSettings {
 }
 
 export class SupabaseCommunityRepository implements ICommunityRepository {
-  private client: SupabaseClient<Database>;
+  private client: SupabaseClient<any, "public", any>;
   private cachedUserId: string | null = null;
   private cachedUniversityId: string | null = null;
 
-  constructor(client: SupabaseClient<Database> = defaultSupabase) {
+  constructor(client: SupabaseClient<any, "public", any> = defaultSupabase as unknown as SupabaseClient<any, "public", any>) {
     this.client = client;
   }
 
@@ -456,7 +456,7 @@ export class SupabaseCommunityRepository implements ICommunityRepository {
         sender_id: userId,
         text: input.text,
         reply_to_id: input.replyToId ?? null,
-        forwarded_from: (input.forwardedFrom ?? null) as Json,
+        forwarded_from: (input.forwardedFrom ?? null) as unknown as Json,
         attachments: (input.attachments ?? []) as unknown as Json,
         poll: (input.poll ?? null) as unknown as Json,
       })
@@ -933,7 +933,7 @@ export class SupabaseCommunityRepository implements ICommunityRepository {
     conversationId: string,
     updates: { title?: string; description?: string; regenerateInvite?: boolean }
   ): Promise<Conversation | null> {
-    const patch: Database["public"]["Tables"]["community_conversations"]["Update"] = {};
+    const patch: Record<string, unknown> = {};
     if (updates.title !== undefined) patch.title = updates.title.trim();
     if (updates.description !== undefined) patch.description = updates.description.trim();
     if (updates.regenerateInvite) {
@@ -988,7 +988,7 @@ export class SupabaseCommunityRepository implements ICommunityRepository {
       canInviteMembers: true,
       canCreatePolls: true,
     };
-    const patch: Database["public"]["Tables"]["community_members"]["Update"] = { role };
+    const patch: Record<string, unknown> = { role };
     if (role === "admin" || role === "owner") {
       patch.permissions = adminPerms as unknown as Json;
     }
@@ -1045,11 +1045,12 @@ export class SupabaseCommunityRepository implements ICommunityRepository {
     patch: Record<string, unknown>
   ) {
     const { userId } = await this.requireContext();
-    const { data: existing } = await this.client
+    const { data: existingRaw } = await this.client
       .from("community_user_settings")
       .select(column)
       .eq("user_id", userId)
       .maybeSingle();
+    const existing = existingRaw as Record<string, unknown> | null;
     const current =
       existing && typeof existing[column] === "object" && existing[column] !== null
         ? (existing[column] as Record<string, unknown>)

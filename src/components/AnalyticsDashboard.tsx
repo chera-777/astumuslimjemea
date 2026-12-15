@@ -1,3 +1,4 @@
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
@@ -41,11 +42,11 @@ export function AnalyticsDashboard({ scope = "university" }: { scope?: "universi
       setLoading(true);
       const eightWeeksAgo = new Date(Date.now() - 8 * 7 * 24 * 3600 * 1000).toISOString();
 
-      const profQ = supabase.from("profiles").select("id, created_at, updated_at", { count: "exact" });
-      const evQ = supabase.from("events").select("id, title, start_time");
-      const rsvpQ = supabase.from("event_rsvps").select("event_id, status");
-      const donQ = supabase.from("donations").select("amount, created_at");
-      const roleQ = supabase.from("user_roles").select("role, user_id");
+      const profQ = untypedSupabase.from("profiles").select("id, created_at, updated_at", { count: "exact" });
+      const evQ = untypedSupabase.from("events").select("id, title, start_time");
+      const rsvpQ = untypedSupabase.from("event_rsvps").select("event_id, status");
+      const donQ = untypedSupabase.from("donations").select("amount, created_at");
+      const roleQ = untypedSupabase.from("user_roles").select("role, user_id");
 
       if (scope === "university" && uni) {
         profQ.eq("university_id", uni);
