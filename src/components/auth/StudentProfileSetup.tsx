@@ -44,7 +44,7 @@ export function StudentProfileSetup() {
     setSaving(false);
   };
   return <Dialog open={open}><DialogContent className="nature-surface auth-popover p-0 overflow-hidden" onPointerDownOutside={e => e.preventDefault()} onEscapeKeyDown={e => e.preventDefault()}>
-    <NatureLeaves /><div className="auth-popover-body relative z-10"><div className="auth-heading"><NatureLogo className="h-12 w-12" />
+    <NatureLeaves compact /><div className="auth-popover-body relative z-10"><div className="auth-heading"><NatureLogo className="h-12 w-12" />
       <DialogHeader><DialogTitle className="font-display text-2xl text-center">Your student profile</DialogTitle><DialogDescription className="text-center">{step === 0 ? "Your name · 1 of 2" : "University and identity · 2 of 2"}</DialogDescription></DialogHeader></div>
       <form onSubmit={save} className="auth-form space-y-3">
         <div className="auth-fields space-y-3">

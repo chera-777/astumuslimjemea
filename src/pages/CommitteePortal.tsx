@@ -987,7 +987,7 @@ export default function CommitteePortal() {
               fixedUnitSlug={committeeSlug}
               fixedDivision={division}
               title={`Committee Team & Roles (${committeeSlug.toUpperCase()} · ${division})`}
-              subtitle="Supports 1 General Committee Leader, 1 Deputy Committee Leader, plus secretaries, moderators, writers, and coordinators."
+              subtitle="Cleanly separated from Amir sector leadership: supports 5 primary committee accounts (expandable when needed) with distinct committee governance roles."
             />
           </TabsContent>
 
@@ -1021,10 +1021,11 @@ export default function CommitteePortal() {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="main">Main Sector</SelectItem>
-                  <SelectItem value="qiraat">Qira&apos;at Sector</SelectItem>
                   <SelectItem value="academic">Academic Sector</SelectItem>
+                  <SelectItem value="crowd">Crowd Sector</SelectItem>
                   <SelectItem value="financial">Financial Sector</SelectItem>
                   <SelectItem value="social">Social Sector</SelectItem>
+                  <SelectItem value="qiraat">Qira&apos;at Sector</SelectItem>
                 </SelectContent>
               </Select>
             </div>

@@ -303,7 +303,7 @@ export function StaffAuthDialog({
           if (busy) event.preventDefault();
         }}
       >
-        <NatureLeaves />
+        <NatureLeaves compact />
         <div className="auth-popover-body relative z-10">
           <div className="auth-heading">
             <DialogTitle className="sr-only">{title}</DialogTitle>

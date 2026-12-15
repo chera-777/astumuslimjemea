@@ -75,10 +75,11 @@ import { cn } from "@/lib/utils";
 
 const SECTOR_ICON_MAP: Record<string, LucideIcon> = {
   main: Star,
-  qiraat: BookOpen,
   academic: GraduationCap,
+  crowd: Shield,
   financial: DollarSign,
   social: Users,
+  qiraat: BookOpen,
 };
 
 interface PortalAnnouncement {
@@ -484,7 +485,7 @@ export default function AmirsPortal() {
             <PortalAccountManager
               portalKind="amir_sector"
               title="Amir Sector Leadership & Team Roles"
-              subtitle="Each sector supports 1 General Sector Leader, 1 Deputy Sector Leader, and unlimited secretaries, writers, moderators, and content managers."
+              subtitle="5 core sectors (Main, Academic, Crowd, Financial, Social) with General & Deputy Amir positions (10 primary slots, expandable up to 15 Amir leadership accounts)."
             />
 
             <Card className="border border-border bg-card">

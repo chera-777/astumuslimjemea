@@ -37,13 +37,20 @@ import { useAuth } from "@/contexts/AuthContext";
 import { ASTU_DEPARTMENTS, CLASS_YEARS } from "@/lib/astuDepartments";
 import {
   DEFAULT_ROLE_PERMISSIONS,
+  MAX_AMIR_LEADERSHIP_ACCOUNTS,
   PERMISSION_LABELS,
   POSITION_ROLE_LABELS,
+  PRIMARY_AMIR_LEADERSHIP_ACCOUNTS,
+  PRIMARY_COMMITTEE_ACCOUNTS,
   canAppointLeadershipTier,
   canManageUnitTeam,
+  countActiveAmirLeadershipAccounts,
   formatPositionBadge,
   isGeneralAmirUser,
+  validateAmirLeadershipQuota,
+  validateCommitteeAccountQuota,
   validateLeaderUniqueness,
+  validatePortalRoleSeparation,
   type PermissionKey,
   type PermissionMap,
   type PortalKind,
@@ -108,6 +115,7 @@ export function PortalAccountManager({
 
   const [filterUnit, setFilterUnit] = useState<string>(fixedUnitSlug || "all");
   const [filterDivision, setFilterDivision] = useState<string>(fixedDivision || "all");
+  const [allowExpandedCommittee, setAllowExpandedCommittee] = useState(false);
 
   // Create Staff Account Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -274,6 +282,21 @@ export function PortalAccountManager({
     return base.filter((r) => canAppointLeadershipTier(rbac, portalKind, r));
   }, [isAdmin, portalKind, rbac]);
 
+  const activeAmirLeadershipCount = useMemo(
+    () => countActiveAmirLeadershipAccounts(membershipCheckList),
+    [membershipCheckList]
+  );
+
+  const activeCommitteeAccountsCount = useMemo(
+    () =>
+      new Set(
+        membershipCheckList
+          .filter((m) => m.isActive && m.portalKind === "committee")
+          .map((m) => m.userId)
+      ).size,
+    [membershipCheckList]
+  );
+
   const invokeProvisionFunction = async (payload: Record<string, unknown>) => {
     const { data: sessionData } = await supabase.auth.getSession();
     const token = sessionData?.session?.access_token;
@@ -294,6 +317,27 @@ export function PortalAccountManager({
       (u) => u.portal_kind === createForm.portalKind && u.slug === createForm.unitSlug
     );
     if (targetUnit) {
+      if (createForm.portalKind === "amir_sector") {
+        const quota = validateAmirLeadershipQuota(membershipCheckList, {
+          userId: "new-user",
+          unitId: targetUnit.id,
+          division: createForm.division,
+          positionRole: createForm.positionRole,
+        });
+        if (!quota.ok && "reason" in quota) {
+          toast.error(quota.reason);
+          return;
+        }
+      } else {
+        const commQuota = validateCommitteeAccountQuota(membershipCheckList, "new-user", {
+          allowExpanded: allowExpandedCommittee,
+        });
+        if (!commQuota.ok && "reason" in commQuota) {
+          toast.error(commQuota.reason);
+          return;
+        }
+      }
+
       const check = validateLeaderUniqueness(membershipCheckList, {
         userId: "new-user",
         unitId: targetUnit.id,
@@ -321,6 +365,7 @@ export function PortalAccountManager({
         positionRole: createForm.positionRole,
         customTitle: createForm.customTitle.trim() || undefined,
         permissions: createForm.permissions,
+        allowExpandedCommittee,
       };
 
       if (isSupabaseConfigured) {
@@ -393,6 +438,43 @@ export function PortalAccountManager({
       toast.error("Select a community member to assign.");
       return;
     }
+
+    const separation = validatePortalRoleSeparation(
+      membershipCheckList,
+      assignForm.targetUserId,
+      portalKind
+    );
+    if (!separation.ok && "reason" in separation) {
+      toast.error(separation.reason);
+      return;
+    }
+
+    const targetUnit = units.find(
+      (u) => u.portal_kind === portalKind && u.slug === assignForm.unitSlug
+    );
+    if (targetUnit && portalKind === "amir_sector") {
+      const quota = validateAmirLeadershipQuota(membershipCheckList, {
+        userId: assignForm.targetUserId,
+        unitId: targetUnit.id,
+        division: assignForm.division,
+        positionRole: assignForm.positionRole,
+      });
+      if (!quota.ok && "reason" in quota) {
+        toast.error(quota.reason);
+        return;
+      }
+    } else if (portalKind === "committee") {
+      const commQuota = validateCommitteeAccountQuota(
+        membershipCheckList,
+        assignForm.targetUserId,
+        { allowExpanded: allowExpandedCommittee }
+      );
+      if (!commQuota.ok && "reason" in commQuota) {
+        toast.error(commQuota.reason);
+        return;
+      }
+    }
+
     setAssigning(true);
     try {
       if (isSupabaseConfigured) {
@@ -405,6 +487,7 @@ export function PortalAccountManager({
           positionRole: assignForm.positionRole,
           customTitle: assignForm.customTitle.trim() || undefined,
           permissions: assignForm.permissions,
+          allowExpandedCommittee,
         });
         await loadData();
       }
@@ -485,15 +568,34 @@ export function PortalAccountManager({
   return (
     <Card className="border border-border bg-card">
       <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <CardTitle className="font-display text-base flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-primary" /> {title}
-          </CardTitle>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle className="font-display text-base flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-primary" /> {title}
+            </CardTitle>
+            <Badge variant="outline" className="text-[10px] tabular-nums">
+              {portalKind === "amir_sector"
+                ? `Leadership: ${activeAmirLeadershipCount}/${PRIMARY_AMIR_LEADERSHIP_ACCOUNTS} primary (max ${MAX_AMIR_LEADERSHIP_ACCOUNTS})`
+                : `Committee: ${activeCommitteeAccountsCount}/${PRIMARY_COMMITTEE_ACCOUNTS} primary · Isolated`}
+            </Badge>
+          </div>
           <p className="font-body text-xs text-muted-foreground">{subtitle}</p>
+          <p className="font-body text-[11px] text-muted-foreground/80">
+            Provisioning Model: Admin Pre-Provisioning with One-Time Setup &amp; Password Recovery Links (no open self-registration).
+          </p>
         </div>
 
         {canManageCurrentScope && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {portalKind === "committee" && isAdmin && (
+              <label className="flex items-center gap-1.5 text-[11px] font-body text-muted-foreground cursor-pointer px-1">
+                <Checkbox
+                  checked={allowExpandedCommittee}
+                  onCheckedChange={(v) => setAllowExpandedCommittee(Boolean(v))}
+                />
+                Expand &gt;{PRIMARY_COMMITTEE_ACCOUNTS} seats
+              </label>
+            )}
             {existingProfiles.length > 0 && (
               <Button
                 type="button"

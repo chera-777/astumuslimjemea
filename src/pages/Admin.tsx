@@ -84,7 +84,7 @@ type RoleRow = { user_id: string; role: string };
 
 const ROLES = ["admin", "amir", "committee", "student", "guest"] as const;
 type AppRole = (typeof ROLES)[number];
-const AMIR_SECTORS = ["Unassigned", "Main Sector", "Qira'at Sector", "Academic Sector", "Financial Sector", "Social Sector"] as const;
+const AMIR_SECTORS = ["Unassigned", "Main Sector", "Academic Sector", "Crowd Sector", "Financial Sector", "Social Sector", "Qira'at Sector"] as const;
 const REPORT_TYPES = ["all", "message", "announcement", "news", "event", "profile"] as const;
 
 const INITIAL_CONTENT_QUEUE: ContentFeedItem[] = [

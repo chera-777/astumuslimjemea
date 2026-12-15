@@ -6,13 +6,41 @@ import { Button } from "@/components/ui/button";
 import { useGoogleSignInAvailability } from "@/hooks/useGoogleSignInAvailability";
 
 /** Leafy corners used on every loading / welcome / auth screen. */
-export function NatureLeaves() {
+export function NatureLeaves({ compact = false }: { compact?: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      <img src={leaves} alt="" className="absolute -top-6 -right-10 w-28 sm:w-52 md:w-64 opacity-40 sm:opacity-90" />
-      <img src={leaves} alt="" className="absolute -top-6 -left-10 w-24 sm:w-44 md:w-56 opacity-35 sm:opacity-80 -scale-x-100" />
-      <img src={leaves} alt="" className="absolute -bottom-6 -left-8 w-28 sm:w-36 md:w-48 opacity-40 sm:opacity-60 rotate-180" />
-      <img src={leaves} alt="" className="absolute -bottom-6 -right-8 w-28 sm:w-36 md:w-48 opacity-40 sm:opacity-60 -scale-y-100" />
+      <img
+        src={leaves}
+        alt=""
+        className={cn(
+          "absolute top-0 right-0 -mr-2 -mt-2 object-contain select-none",
+          compact ? "w-20 sm:w-24 opacity-40" : "w-40 sm:w-56 md:w-72 opacity-80 sm:opacity-90"
+        )}
+      />
+      <img
+        src={leaves}
+        alt=""
+        className={cn(
+          "absolute top-0 left-0 -ml-2 -mt-2 object-contain -scale-x-100 select-none",
+          compact ? "w-24 sm:w-32 opacity-60" : "w-36 sm:w-52 md:w-64 opacity-75 sm:opacity-85"
+        )}
+      />
+      <img
+        src={leaves}
+        alt=""
+        className={cn(
+          "absolute bottom-0 left-0 -ml-2 -mb-2 object-contain rotate-180 select-none",
+          compact ? "w-24 sm:w-32 opacity-55" : "w-36 sm:w-48 md:w-60 opacity-75 sm:opacity-85"
+        )}
+      />
+      <img
+        src={leaves}
+        alt=""
+        className={cn(
+          "absolute bottom-0 right-0 -mr-2 -mb-2 object-contain -scale-y-100 select-none",
+          compact ? "w-24 sm:w-32 opacity-55" : "w-36 sm:w-48 md:w-60 opacity-75 sm:opacity-85"
+        )}
+      />
     </div>
   );
 }

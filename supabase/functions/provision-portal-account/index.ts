@@ -18,6 +18,9 @@ type PositionRole =
   | "coordinator"
   | "member";
 
+const MAX_AMIR_LEADERSHIP_ACCOUNTS = 15;
+const PRIMARY_COMMITTEE_ACCOUNTS = 5;
+
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -150,6 +153,52 @@ serve(async (req) => {
       const permError = assertCanManageTarget(unitRow.id, portalKind, positionRole);
       if (permError) return jsonResponse({ error: permError }, 403);
 
+      // Enforce 10->15 Amir leadership ceiling & 5-seat primary Committee allocation
+      if (
+        portalKind === "amir_sector" &&
+        (positionRole === "general_amir" || positionRole === "general_leader" || positionRole === "deputy_leader")
+      ) {
+        const { data: activeLeaders } = await adminClient
+          .from("unit_memberships")
+          .select("id, unit_id, division, position_role")
+          .eq("university_id", universityId)
+          .eq("portal_kind", "amir_sector")
+          .eq("is_active", true)
+          .in("position_role", ["general_amir", "general_leader", "deputy_leader"]);
+
+        const replacesSlot =
+          (positionRole === "general_leader" || positionRole === "deputy_leader") &&
+          (activeLeaders ?? []).some(
+            (m) => m.unit_id === unitRow.id && m.division === division && m.position_role === positionRole
+          );
+
+        if (!replacesSlot && (activeLeaders?.length ?? 0) >= MAX_AMIR_LEADERSHIP_ACCOUNTS) {
+          return jsonResponse(
+            {
+              error: `Amir leadership capacity (${MAX_AMIR_LEADERSHIP_ACCOUNTS}) reached. Revoke or deactivate an existing slot before adding another.`,
+            },
+            400
+          );
+        }
+      } else if (portalKind === "committee" && !(isAdmin && Boolean(body.allowExpandedCommittee))) {
+        const { data: activeCommittee } = await adminClient
+          .from("unit_memberships")
+          .select("user_id")
+          .eq("university_id", universityId)
+          .eq("portal_kind", "committee")
+          .eq("is_active", true);
+
+        const uniqueCommitteeUsers = new Set((activeCommittee ?? []).map((r) => r.user_id));
+        if (uniqueCommitteeUsers.size >= PRIMARY_COMMITTEE_ACCOUNTS) {
+          return jsonResponse(
+            {
+              error: `Primary Committee limit (${PRIMARY_COMMITTEE_ACCOUNTS} accounts) reached. Enable admin expansion override if scaling beyond ${PRIMARY_COMMITTEE_ACCOUNTS}.`,
+            },
+            400
+          );
+        }
+      }
+
       // Generate server-side temporary password; Supabase hashes it securely (never stored plaintext)
       const initialPassword =
         typeof body.initialPassword === "string" && body.initialPassword.length >= 8
@@ -275,6 +324,73 @@ serve(async (req) => {
 
       const permError = assertCanManageTarget(unitRow.id, portalKind, positionRole);
       if (permError) return jsonResponse({ error: permError }, 403);
+
+      // Strictly separate Amir sector accounts from Committee accounts
+      const { data: oppositeRoles } = await adminClient
+        .from("unit_memberships")
+        .select("id")
+        .eq("user_id", targetUserId)
+        .eq("is_active", true)
+        .neq("portal_kind", portalKind)
+        .limit(1);
+
+      if ((oppositeRoles?.length ?? 0) > 0) {
+        return jsonResponse(
+          {
+            error: "Cannot mix Amir sector roles and Committee roles on the same account. Revoke existing portal memberships first.",
+          },
+          400
+        );
+      }
+
+      if (
+        portalKind === "amir_sector" &&
+        (positionRole === "general_amir" || positionRole === "general_leader" || positionRole === "deputy_leader")
+      ) {
+        const { data: activeLeaders } = await adminClient
+          .from("unit_memberships")
+          .select("user_id, unit_id, division, position_role")
+          .eq("university_id", universityId)
+          .eq("portal_kind", "amir_sector")
+          .eq("is_active", true)
+          .in("position_role", ["general_amir", "general_leader", "deputy_leader"]);
+
+        const replacesSlot =
+          (positionRole === "general_leader" || positionRole === "deputy_leader") &&
+          (activeLeaders ?? []).some(
+            (m) => m.unit_id === unitRow.id && m.division === division && m.position_role === positionRole
+          );
+        const alreadySame = (activeLeaders ?? []).some(
+          (m) =>
+            m.user_id === targetUserId &&
+            m.unit_id === unitRow.id &&
+            m.division === division &&
+            m.position_role === positionRole
+        );
+
+        if (!replacesSlot && !alreadySame && (activeLeaders?.length ?? 0) >= MAX_AMIR_LEADERSHIP_ACCOUNTS) {
+          return jsonResponse(
+            { error: `Amir leadership capacity (${MAX_AMIR_LEADERSHIP_ACCOUNTS}) reached.` },
+            400
+          );
+        }
+      } else if (portalKind === "committee" && !(isAdmin && Boolean(body.allowExpandedCommittee))) {
+        const { data: activeCommittee } = await adminClient
+          .from("unit_memberships")
+          .select("user_id")
+          .eq("university_id", universityId)
+          .eq("portal_kind", "committee")
+          .eq("is_active", true);
+        const uniqueCommitteeUsers = new Set((activeCommittee ?? []).map((r) => r.user_id));
+        if (!uniqueCommitteeUsers.has(targetUserId) && uniqueCommitteeUsers.size >= PRIMARY_COMMITTEE_ACCOUNTS) {
+          return jsonResponse(
+            {
+              error: `Primary Committee limit (${PRIMARY_COMMITTEE_ACCOUNTS} accounts) reached. Enable admin expansion override to exceed ${PRIMARY_COMMITTEE_ACCOUNTS}.`,
+            },
+            400
+          );
+        }
+      }
 
       const appRole = portalKind === "committee" ? "committee" : "amir";
       await adminClient.from("user_roles").upsert(

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_AMIR_LEADERSHIP_ACCOUNTS,
+  PRIMARY_AMIR_LEADERSHIP_ACCOUNTS,
+  PRIMARY_AMIR_SECTORS,
+  PRIMARY_COMMITTEE_ACCOUNTS,
   buildRBACContext,
   canAppointLeadershipTier,
   canManageUnitTeam,
@@ -8,7 +12,10 @@ import {
   hasUnitAccess,
   hasUnitPermission,
   isGeneralAmirUser,
+  validateAmirLeadershipQuota,
+  validateCommitteeAccountQuota,
   validateLeaderUniqueness,
+  validatePortalRoleSeparation,
   type UnitMembershipRecord,
 } from "./portalRBAC";
 import { canSignInToPortal, portalHome } from "./portalAccess";
@@ -160,7 +167,12 @@ describe("Hierarchical Amir & Committee RBAC engine", () => {
     expect(formatPositionBadge("writer", "Tajweed Lead Writer")).toBe("Tajweed Lead Writer");
   });
 
-  it("keeps Committee and Amir portals separated cleanly", () => {
+  it("keeps Committee and Amir portals separated cleanly and enforces 10->15 Amir & 5 Committee quotas", () => {
+    expect([...PRIMARY_AMIR_SECTORS]).toEqual(["main", "academic", "crowd", "financial", "social"]);
+    expect(PRIMARY_AMIR_LEADERSHIP_ACCOUNTS).toBe(10);
+    expect(MAX_AMIR_LEADERSHIP_ACCOUNTS).toBe(15);
+    expect(PRIMARY_COMMITTEE_ACCOUNTS).toBe(5);
+
     const committeeLead = buildRBACContext({
       userId: "u-cl",
       roles: ["committee"],
@@ -180,5 +192,53 @@ describe("Hierarchical Amir & Committee RBAC engine", () => {
     expect(hasUnitAccess(committeeLead, "amir_sector", "main", "sisters")).toBe(false);
     expect(canSignInToPortal(["committee"], "amir")).toBe(false);
     expect(canSignInToPortal(["amir"], "amir")).toBe(true);
+
+    expect(validatePortalRoleSeparation(committeeLead.memberships, "u-cl", "amir_sector").ok).toBe(false);
+    expect(validatePortalRoleSeparation(committeeLead.memberships, "u-cl", "committee").ok).toBe(true);
+
+    // 15 active Amir leadership accounts cap enforcement
+    const fifteenLeaders: UnitMembershipRecord[] = Array.from({ length: 15 }, (_, idx) =>
+      makeMembership({
+        id: `l-${idx}`,
+        userId: `u-l-${idx}`,
+        unitId: `unit-${idx}`,
+        unitSlug: "crowd",
+        division: idx % 2 === 0 ? "brothers" : "sisters",
+        positionRole: idx % 2 === 0 ? "general_leader" : "deputy_leader",
+      })
+    );
+
+    expect(
+      validateAmirLeadershipQuota(fifteenLeaders, {
+        userId: "u-new",
+        unitId: "unit-extra",
+        division: "brothers",
+        positionRole: "general_leader",
+      }).ok
+    ).toBe(false);
+
+    // Replacing existing slot holder stays allowed
+    expect(
+      validateAmirLeadershipQuota(fifteenLeaders, {
+        userId: "u-replacement",
+        unitId: "unit-0",
+        division: "brothers",
+        positionRole: "general_leader",
+      }).ok
+    ).toBe(true);
+
+    // 5 primary Committee accounts cap with optional expansion override
+    const fiveCommittee: UnitMembershipRecord[] = Array.from({ length: 5 }, (_, idx) =>
+      makeMembership({
+        id: `c-${idx}`,
+        userId: `u-c-${idx}`,
+        unitId: "unit-election",
+        unitSlug: "election",
+        portalKind: "committee",
+        positionRole: "coordinator",
+      })
+    );
+    expect(validateCommitteeAccountQuota(fiveCommittee, "u-c-new").ok).toBe(false);
+    expect(validateCommitteeAccountQuota(fiveCommittee, "u-c-new", { allowExpanded: true }).ok).toBe(true);
   });
 });

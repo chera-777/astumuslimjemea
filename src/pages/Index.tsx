@@ -9,11 +9,12 @@ import { portalHome, type StaffPortal } from "@/lib/portalAccess";
 import { NatureScreen } from "@/components/auth/NatureShell";
 import { SEO } from "@/components/SEO";
 import logo from "@/assets/logo-leaf.png";
+import jamaaLogo from "@/assets/jamaa-logo.png";
 
 const Index = () => {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"register" | "signin">("register");
-  const [logoClicks, setLogoClicks] = useState(0);
+  const [, setLogoClicks] = useState(0);
   const [staffOpen, setStaffOpen] = useState(false);
   const [staffPortal, setStaffPortal] = useState<StaffPortal>("amir");
   const clickTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -30,14 +31,16 @@ const Index = () => {
 
   const handleLogoClick = () => {
     clearTimeout(clickTimer.current);
-    const newCount = logoClicks + 1;
-    setLogoClicks(newCount);
-    if (newCount === 5) {
-      setAuthOpen(false);
-      setStaffPortal("admin");
-      setStaffOpen(true);
-      setLogoClicks(0);
-    }
+    setLogoClicks((prev) => {
+      const next = prev + 1;
+      if (next >= 5) {
+        setAuthOpen(false);
+        setStaffPortal("admin");
+        setStaffOpen(true);
+        return 0;
+      }
+      return next;
+    });
     clickTimer.current = setTimeout(() => setLogoClicks(0), 3000);
   };
 
@@ -55,13 +58,6 @@ const Index = () => {
     setAuthOpen(true);
   };
 
-  const openStaffPortal = (portal: StaffPortal) => {
-    clearOAuthError();
-    setAuthOpen(false);
-    setStaffPortal(portal);
-    setStaffOpen(true);
-  };
-
   return (
     <>
       <SEO
@@ -71,7 +67,7 @@ const Index = () => {
       />
 
       <NatureScreen containerClassName="max-w-sm px-6 py-9 sm:py-12 justify-between items-center text-center">
-        {/* Top Mark & Greeting — preserved reference Get Started design */}
+        {/* Top Mark & Greeting */}
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -101,32 +97,23 @@ const Index = () => {
           </p>
         </motion.div>
 
-        {/* Center Pale-Green Circular Halo + Leaf Emblem */}
+        {/* Official Central Jama'a Emblem (transparent background, no extra container) */}
         <motion.div
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.35, delay: 0.05 }}
           className="my-4 flex items-center justify-center"
         >
-          <div
-            className="flex h-52 w-52 sm:h-56 sm:w-56 items-center justify-center rounded-full"
-            style={{
-              background:
-                "radial-gradient(circle, hsl(122 44% 89% / 0.85) 0%, hsl(122 38% 93% / 0.55) 68%, hsl(120 35% 96% / 0.1) 100%)",
-            }}
-          >
-            <img
-              src={logo}
-              alt=""
-              aria-hidden="true"
-              width={816}
-              height={816}
-              className="h-24 w-24 sm:h-28 sm:w-28 object-contain"
-            />
-          </div>
+          <img
+            src={jamaaLogo}
+            alt="ASTU Muslim Students Jemea official seal"
+            width={640}
+            height={640}
+            className="h-44 w-44 sm:h-52 sm:w-52 mx-auto object-contain select-none"
+          />
         </motion.div>
 
-        {/* Bottom Actions & Integrated Portal Access */}
+        {/* Bottom Actions */}
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -173,35 +160,6 @@ const Index = () => {
               Log in
             </button>
           </p>
-
-          <nav
-            aria-label="Portal entry points"
-            className="flex items-center justify-center gap-2.5 pt-0.5 text-[11px] font-body nature-muted"
-          >
-            <button
-              type="button"
-              onClick={openSignIn}
-              className="hover:text-[hsl(var(--nature-green-dark))] hover:underline transition-colors"
-            >
-              Student Portal
-            </button>
-            <span aria-hidden="true" className="opacity-45">·</span>
-            <button
-              type="button"
-              onClick={() => openStaffPortal("amir")}
-              className="hover:text-[hsl(var(--nature-green-dark))] hover:underline transition-colors"
-            >
-              Amir Portal
-            </button>
-            <span aria-hidden="true" className="opacity-45">·</span>
-            <button
-              type="button"
-              onClick={() => openStaffPortal("committee")}
-              className="hover:text-[hsl(var(--nature-green-dark))] hover:underline transition-colors"
-            >
-              Committee Portal
-            </button>
-          </nav>
 
           <p className="pt-1 text-center text-xs nature-muted font-body">
             بسم الله الرحمن الرحيم
