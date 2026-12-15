@@ -1,17 +1,39 @@
-export type StaffPortal = "admin" | "committee";
+import type { UnitMembershipRecord } from "./portalRBAC";
 
-// Use assigned database roles, never submitted form values or editable metadata.
-export function portalHome(roles: readonly string[]): string {
+export type StaffPortal = "admin" | "amir" | "committee";
+
+// Use assigned database roles and hierarchical unit memberships, never editable metadata.
+export function portalHome(
+  roles: readonly string[],
+  memberships: readonly UnitMembershipRecord[] = []
+): string {
   if (roles.includes("admin")) return "/admin";
   if (roles.includes("committee")) return "/portal/committee";
-  if (roles.includes("amir")) return "/portal/amirs";
+  if (roles.includes("amir")) {
+    const activeAmirUnits = memberships.filter(
+      (m) => m.portalKind === "amir_sector" && m.isActive
+    );
+    const hasGeneralAmir = activeAmirUnits.some((m) => m.positionRole === "general_amir");
+    if (!hasGeneralAmir && activeAmirUnits.length === 1) {
+      const only = activeAmirUnits[0];
+      const suffix = only.division === "sisters" ? "-s" : "";
+      return `/portal/amirs/${only.unitSlug}${suffix}`;
+    }
+    return "/portal/amirs";
+  }
   if (roles.includes("student")) return "/dashboard";
   if (roles.includes("guest")) return "/portal/guest";
   return "/dashboard";
 }
 
-export function canSignInToPortal(roles: readonly string[], portal: StaffPortal): boolean {
-  return roles.includes(portal) || (portal === "committee" && roles.includes("admin"));
+export function canSignInToPortal(
+  roles: readonly string[],
+  portal: StaffPortal,
+  options?: { isActiveAccount?: boolean }
+): boolean {
+  if (options?.isActiveAccount === false) return false;
+  if (roles.includes("admin")) return true;
+  return roles.includes(portal);
 }
 
 export const studentPortalRoles = ["student", "admin", "amir", "committee"];

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { SEO } from "@/components/SEO";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,12 +19,9 @@ import mosqueHero from "@/assets/mosque-hero.jpg";
 import { Progress } from "@/components/ui/progress";
 import { classesItems, tutoringItems, challengeItems, eventsItems, type EventItem } from "@/lib/portalItems";
 import { EventDetailsDialog } from "@/components/EventDetailsDialog";
+import { fetchFinancialData, PORTAL_DATA_SYNC_EVENT } from "@/lib/portalDataStore";
+import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 
-// summaryCards removed — content relocated to Profile / News
-
-// Unified services rail — Quick Access (Islamic tools) + University Services merged.
-// Each item carries its own icon background style so the rail stays vivid while
-// visually grouping the two original sections.
 type ServiceItem = { label: string; icon: typeof BookOpen; link: string; color: string };
 
 const servicesRail: ServiceItem[] = [
@@ -50,7 +47,7 @@ const servicesRail: ServiceItem[] = [
   { label: "Dorm",        icon: Bed,          link: "/services",  color: "bg-pink-500/15 text-pink-500" },
   { label: "Transport",   icon: Bus,          link: "/services",  color: "bg-blue-500/15 text-blue-500" },
   { label: "Health",      icon: Stethoscope,  link: "/services",  color: "bg-destructive/15 text-destructive" },
-  { label: "Lost & Found",icon: Search,      link: "/services",   color: "bg-muted text-muted-foreground" },
+  { label: "Lost & Found",icon: Search,       link: "/services",  color: "bg-muted text-muted-foreground" },
   { label: "Help",        icon: HelpCircle,   link: "/support",   color: "bg-accent/15 text-accent" },
   { label: "More",        icon: MoreHorizontal,link: "/resources",color: "bg-muted text-muted-foreground" },
 ];
@@ -98,8 +95,7 @@ function EventCard({ item, onClick }: { item: EventItem; onClick: () => void }) 
 }
 
 const StudentPortal = () => {
-  const { profile, user } = useAuth();
-  // Prefer real first + last name from profile; never leak the email local-part.
+  const { profile } = useAuth();
   const fullName = (profile?.full_name || "").trim();
   const [firstName, ...rest] = fullName ? fullName.split(/\s+/) : [];
   const lastName = rest.length ? rest[rest.length - 1] : "";
@@ -108,12 +104,47 @@ const StudentPortal = () => {
     : "friend";
   const pt = usePrayerTimes();
   const [selected, setSelected] = useState<EventItem | null>(null);
+  const [mealFund, setMealFund] = useState({ name: "Ramadan Meal Fund", raised: 78450, goal: 100000 });
+
+  const loadMealFund = useCallback(async () => {
+    const { campaigns } = await fetchFinancialData(profile?.university_id);
+    const ramadanCampaign = campaigns.find((c) => c.slug === "ramadan" || c.category === "ramadan") || campaigns[0];
+    let raised = 78450;
+    if (isSupabaseConfigured && profile?.university_id) {
+      const { data } = await supabase
+        .from("donations")
+        .select("amount")
+        .eq("university_id", profile.university_id)
+        .eq("campaign", ramadanCampaign?.slug || "ramadan");
+      if (data && data.length > 0) {
+        raised = data.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+      }
+    }
+    if (ramadanCampaign) {
+      setMealFund({
+        name: ramadanCampaign.name,
+        raised,
+        goal: Math.max(1, Number(ramadanCampaign.goal_amount || 30000)),
+      });
+    }
+  }, [profile?.university_id]);
+
+  useEffect(() => {
+    void loadMealFund();
+    const onSync = (e: Event) => {
+      const scope = (e as CustomEvent<{ scope?: string }>).detail?.scope;
+      if (!scope || scope === "financial") void loadMealFund();
+    };
+    window.addEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
+  }, [loadMealFund]);
+
+  const mealPct = Math.min(100, Math.round((mealFund.raised / mealFund.goal) * 100));
 
   return (
     <AppLayout>
       <SEO title="Student Portal | ASTU Muslim Jemea" description="Your student hub: prayer times, classes, tutoring, challenges and upcoming community events." path="/portal/student" />
       <div className="w-full max-w-6xl mx-auto overflow-x-hidden p-3 md:p-5 space-y-4">
-        {/* ---- 1. Welcome Hero — restored original style with name, location, hijri date, next prayer ---- */}
         <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
           <Card className="relative overflow-hidden border-border/50 min-h-[200px]">
             <div className="absolute inset-0">
@@ -121,7 +152,6 @@ const StudentPortal = () => {
               <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-black/70" />
             </div>
             <CardContent className="relative p-4 md:p-6 text-white">
-              {/* Top row: location left, hijri date right */}
               <div className="flex items-start justify-between gap-2">
                 <Badge className="bg-white/15 backdrop-blur text-white border-white/20 text-[10px] font-body">
                   <MapPin className="h-3 w-3 mr-1" /> {pt.city || "—"}
@@ -131,7 +161,6 @@ const StudentPortal = () => {
                 </Badge>
               </div>
 
-              {/* Welcome message */}
               <div className="mt-4">
                 <h1 className="font-display text-xl md:text-3xl font-bold drop-shadow">
                   Welcome back, {greetingName} 👋
@@ -141,7 +170,6 @@ const StudentPortal = () => {
                 </p>
               </div>
 
-              {/* Next prayer center showcase */}
               {!pt.loading && (
                 <div className="mt-5 text-center">
                   <p className="font-body text-xs uppercase tracking-wider text-white/70">{pt.nextPrayer}</p>
@@ -150,7 +178,6 @@ const StudentPortal = () => {
                 </div>
               )}
 
-              {/* Compact azan strip */}
               <div className="mt-4 rounded-xl bg-white/10 backdrop-blur border border-white/15 p-2">
                 <div className="grid grid-cols-5 gap-1 text-center">
                   {[
@@ -174,7 +201,6 @@ const StudentPortal = () => {
           </Card>
         </motion.div>
 
-        {/* ---- 2. Unified Services rail (Quick Access + University Services merged) ---- */}
         <Card className="border-border/60">
           <CardContent className="p-3">
             <div className="flex items-center justify-between mb-2">
@@ -207,7 +233,6 @@ const StudentPortal = () => {
           </CardContent>
         </Card>
 
-        {/* ---- 5. Tabs: Classes / Tutoring / Challenges / Events ---- */}
         <div id="challenges">
           <Tabs defaultValue="classes" className="w-full">
             <TabsList className="w-full grid grid-cols-4 h-auto bg-secondary/50 gap-1 p-1">
@@ -232,20 +257,21 @@ const StudentPortal = () => {
         </div>
         <EventDetailsDialog item={selected} onOpenChange={(o) => !o && setSelected(null)} />
 
-        {/* ---- 6. Donation Goal (single, not redundant) ---- */}
         <Card className="border-border/60 bg-gradient-to-br from-primary/10 to-card">
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-2">
               <div>
-                <h4 className="font-display text-sm font-bold">Ramadan Meal Fund</h4>
+                <h4 className="font-display text-sm font-bold">{mealFund.name}</h4>
                 <p className="font-body text-[10px] text-muted-foreground">Bringing barakah to students in need.</p>
               </div>
               <Trophy className="h-5 w-5 text-gold" />
             </div>
-            <Progress value={78} className="h-2 mb-2" />
+            <Progress value={mealPct} className="h-2 mb-2" />
             <div className="flex items-center justify-between">
-              <p className="font-body text-[11px] text-muted-foreground">Birr 78,450 / 100,000</p>
-              <span className="font-display text-sm font-bold text-primary">78%</span>
+              <p className="font-body text-[11px] text-muted-foreground">
+                Birr {mealFund.raised.toLocaleString()} / {mealFund.goal.toLocaleString()}
+              </p>
+              <span className="font-display text-sm font-bold text-primary">{mealPct}%</span>
             </div>
             <Button asChild size="sm" className="w-full mt-3 h-8 text-xs">
               <Link to="/donations">Contribute</Link>

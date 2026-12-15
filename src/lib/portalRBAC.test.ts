@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildRBACContext,
+  canAppointLeadershipTier,
+  canManageUnitTeam,
+  formatPositionBadge,
+  getAccessibleUnitSlugs,
+  hasUnitAccess,
+  hasUnitPermission,
+  isGeneralAmirUser,
+  validateLeaderUniqueness,
+  type UnitMembershipRecord,
+} from "./portalRBAC";
+import { canSignInToPortal, portalHome } from "./portalAccess";
+
+const makeMembership = (
+  overrides: Partial<UnitMembershipRecord>
+): UnitMembershipRecord => ({
+  id: "mem-1",
+  userId: "user-1",
+  universityId: "astu",
+  unitId: "unit-qiraat",
+  unitSlug: "qiraat",
+  unitName: "Qira'at Sector",
+  portalKind: "amir_sector",
+  division: "brothers",
+  positionRole: "general_leader",
+  customTitle: null,
+  permissions: {},
+  isActive: true,
+  ...overrides,
+});
+
+describe("Hierarchical Amir & Committee RBAC engine", () => {
+  it("grants General Amir full cross-sector access while respecting inactive account block", () => {
+    const genAmir = buildRBACContext({
+      userId: "u-ga",
+      roles: ["student", "amir"],
+      memberships: [
+        makeMembership({
+          userId: "u-ga",
+          unitId: "unit-main",
+          unitSlug: "main",
+          positionRole: "general_amir",
+        }),
+      ],
+      isActiveAccount: true,
+    });
+
+    expect(isGeneralAmirUser(genAmir)).toBe(true);
+    expect(getAccessibleUnitSlugs(genAmir, "amir_sector")).toBe("all");
+    expect(hasUnitAccess(genAmir, "amir_sector", "financial", "sisters")).toBe(true);
+    expect(hasUnitPermission(genAmir, "amir_sector", "academic", "manage_programs")).toBe(true);
+    expect(hasUnitAccess(genAmir, "committee", "election")).toBe(false);
+
+    const deactivated = { ...genAmir, isActiveAccount: false };
+    expect(isGeneralAmirUser(deactivated)).toBe(false);
+    expect(hasUnitAccess(deactivated, "amir_sector", "main")).toBe(false);
+    expect(canSignInToPortal(["amir"], "amir", { isActiveAccount: false })).toBe(false);
+  });
+
+  it("isolates Sector Leaders, Deputies, and specialized team roles to their assigned sector and division", () => {
+    const qiraatWriter = buildRBACContext({
+      userId: "u-qw",
+      roles: ["student", "amir"],
+      memberships: [
+        makeMembership({
+          userId: "u-qw",
+          unitId: "unit-qiraat",
+          unitSlug: "qiraat",
+          division: "sisters",
+          positionRole: "writer",
+          permissions: { publish_content: true, manage_team: false },
+        }),
+      ],
+    });
+
+    expect(hasUnitAccess(qiraatWriter, "amir_sector", "qiraat-s", "sisters")).toBe(true);
+    expect(hasUnitAccess(qiraatWriter, "amir_sector", "qiraat", "brothers")).toBe(false);
+    expect(hasUnitAccess(qiraatWriter, "amir_sector", "financial", "sisters")).toBe(false);
+    expect(hasUnitPermission(qiraatWriter, "amir_sector", "qiraat-s", "publish_content", "sisters")).toBe(true);
+    expect(hasUnitPermission(qiraatWriter, "amir_sector", "qiraat-s", "manage_team", "sisters")).toBe(false);
+    expect(canManageUnitTeam(qiraatWriter, "amir_sector", "qiraat-s", "sisters")).toBe(false);
+  });
+
+  it("allows Deputy Sector Leader operational work without elevating to General Amir", () => {
+    const finDeputy = buildRBACContext({
+      userId: "u-fd",
+      roles: ["amir"],
+      memberships: [
+        makeMembership({
+          userId: "u-fd",
+          unitId: "unit-financial",
+          unitSlug: "financial",
+          division: "brothers",
+          positionRole: "deputy_leader",
+        }),
+      ],
+    });
+
+    expect(hasUnitPermission(finDeputy, "amir_sector", "financial", "manage_finance", "brothers")).toBe(true);
+    expect(canManageUnitTeam(finDeputy, "amir_sector", "financial", "brothers")).toBe(false);
+    expect(canAppointLeadershipTier(finDeputy, "amir_sector", "general_leader")).toBe(false);
+    expect(portalHome(["amir"], finDeputy.memberships)).toBe("/portal/amirs/financial");
+  });
+
+  it("enforces at most one General Leader and one Deputy Leader per unit & division while allowing unlimited team members", () => {
+    const existing = [
+      makeMembership({ id: "m1", userId: "u1", unitId: "unit-acad", division: "brothers", positionRole: "general_leader" }),
+      makeMembership({ id: "m2", userId: "u2", unitId: "unit-acad", division: "brothers", positionRole: "deputy_leader" }),
+      makeMembership({ id: "m3", userId: "u3", unitId: "unit-acad", division: "brothers", positionRole: "secretary" }),
+    ];
+
+    expect(
+      validateLeaderUniqueness(existing, {
+        userId: "u4",
+        unitId: "unit-acad",
+        division: "brothers",
+        positionRole: "general_leader",
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validateLeaderUniqueness(existing, {
+        userId: "u4",
+        unitId: "unit-acad",
+        division: "brothers",
+        positionRole: "deputy_leader",
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validateLeaderUniqueness(existing, {
+        userId: "u1",
+        unitId: "unit-acad",
+        division: "brothers",
+        positionRole: "general_leader",
+      }).ok
+    ).toBe(true);
+
+    expect(
+      validateLeaderUniqueness(existing, {
+        userId: "u5",
+        unitId: "unit-acad",
+        division: "sisters",
+        positionRole: "general_leader",
+      }).ok
+    ).toBe(true);
+
+    expect(
+      validateLeaderUniqueness(existing, {
+        userId: "u6",
+        unitId: "unit-acad",
+        division: "brothers",
+        positionRole: "writer",
+      }).ok
+    ).toBe(true);
+
+    expect(formatPositionBadge("content_manager")).toBe("Content Manager");
+    expect(formatPositionBadge("writer", "Tajweed Lead Writer")).toBe("Tajweed Lead Writer");
+  });
+
+  it("keeps Committee and Amir portals separated cleanly", () => {
+    const committeeLead = buildRBACContext({
+      userId: "u-cl",
+      roles: ["committee"],
+      memberships: [
+        makeMembership({
+          userId: "u-cl",
+          unitId: "unit-election",
+          unitSlug: "election",
+          portalKind: "committee",
+          division: "sisters",
+          positionRole: "general_leader",
+        }),
+      ],
+    });
+
+    expect(hasUnitAccess(committeeLead, "committee", "election", "sisters")).toBe(true);
+    expect(hasUnitAccess(committeeLead, "amir_sector", "main", "sisters")).toBe(false);
+    expect(canSignInToPortal(["committee"], "amir")).toBe(false);
+    expect(canSignInToPortal(["amir"], "amir")).toBe(true);
+  });
+});

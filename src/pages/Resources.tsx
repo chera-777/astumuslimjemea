@@ -1,5 +1,5 @@
 import { NaturePageHeader } from "@/components/layout/NaturePageHeader";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { SEO } from "@/components/SEO";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -7,9 +7,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Search, ChevronRight, Play, Eye, Clock, ThumbsUp, BookOpen, ExternalLink } from "lucide-react";
+import { Search, ChevronRight, Play, Eye, Clock, ThumbsUp, BookOpen } from "lucide-react";
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import {
+  fetchIslamicResources,
+  PORTAL_DATA_SYNC_EVENT,
+  type IslamicResourceItem,
+} from "@/lib/portalDataStore";
+import { toast } from "sonner";
 
 const allSurahs = [
   "Al-Fatiha","Al-Baqarah","Aal-E-Imran","An-Nisa","Al-Ma'idah","Al-An'am","Al-A'raf","Al-Anfal","At-Tawbah","Yunus",
@@ -54,20 +61,31 @@ const surahMeta: Record<number, { verses: number; type: "Meccan" | "Medinan" }> 
 
 const videoCategories = ["All", "Tafsir", "Seerah", "Lectures", "Reminders", "Shorts"];
 
-const videoLectures = [
-  { title: "The Beginning and the End — Signs of the Hour", speaker: "Omar Suleiman", duration: "45:12", views: "2.1M", likes: "89K", thumb: "🎬", category: "Lectures", date: "3 days ago" },
-  { title: "Seerah of the Prophet ﷺ — Part 1", speaker: "Yasir Qadhi", duration: "1:02:30", views: "5.3M", likes: "210K", thumb: "📽️", category: "Seerah", date: "1 week ago" },
-  { title: "Tafsir of Surah Al-Kahf", speaker: "Nouman Ali Khan", duration: "35:45", views: "1.8M", likes: "76K", thumb: "🎥", category: "Tafsir", date: "2 weeks ago" },
-  { title: "Stories of the Prophets — Yusuf (AS)", speaker: "Mufti Menk", duration: "50:20", views: "3.2M", likes: "145K", thumb: "🎞️", category: "Lectures", date: "5 days ago" },
-  { title: "Heart Softeners — The Reality of Death", speaker: "Bilal Assad", duration: "40:15", views: "900K", likes: "42K", thumb: "💎", category: "Reminders", date: "1 month ago" },
-  { title: "60 Seconds of Gratitude", speaker: "Omar Suleiman", duration: "0:58", views: "4.5M", likes: "320K", thumb: "⚡", category: "Shorts", date: "1 day ago" },
-];
-
 const Resources = () => {
+  const { profile } = useAuth();
   const [search, setSearch] = useState("");
   const [videoCategory, setVideoCategory] = useState("All");
-  const filteredSurahs = allSurahs.filter(s => s.toLowerCase().includes(search.toLowerCase()));
-  const filteredVideos = videoCategory === "All" ? videoLectures : videoLectures.filter(v => v.category === videoCategory);
+  const [sectorItems, setSectorItems] = useState<IslamicResourceItem[]>([]);
+
+  const loadResources = useCallback(async () => {
+    const rows = await fetchIslamicResources(profile?.university_id);
+    setSectorItems(rows);
+  }, [profile?.university_id]);
+
+  useEffect(() => {
+    void loadResources();
+    const onSync = (e: Event) => {
+      const scope = (e as CustomEvent<{ scope?: string }>).detail?.scope;
+      if (!scope || scope === "qiraat") void loadResources();
+    };
+    window.addEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
+  }, [loadResources]);
+
+  const filteredSurahs = allSurahs.filter((s) => s.toLowerCase().includes(search.toLowerCase()));
+  const kitabs = sectorItems.filter((item) => item.kind === "kitab" || item.kind === "tajweed_session");
+  const videos = sectorItems.filter((item) => item.kind === "video");
+  const filteredVideos = videoCategory === "All" ? videos : videos.filter((v) => v.category === videoCategory);
 
   return (
     <AppLayout>
@@ -82,7 +100,7 @@ const Resources = () => {
             { icon: "📿", label: "Tasbih", path: "/tasbih" },
             { icon: "🕌", label: "Adhkar", path: "/adhkar" },
             { icon: "🔔", label: "Azan", path: "/azan" },
-          ].map(q => (
+          ].map((q) => (
             <Link key={q.path} to={q.path}>
               <Card className="border border-border bg-card hover:shadow-glow hover:-translate-y-0.5 transition-all cursor-pointer">
                 <CardContent className="p-3 flex flex-col items-center gap-1">
@@ -137,7 +155,7 @@ const Resources = () => {
             </div>
           </TabsContent>
 
-          {/* HADITH TAB — Link to dedicated page */}
+          {/* HADITH TAB */}
           <TabsContent value="hadith" className="mt-4 space-y-3">
             <Link to="/hadith">
               <Button className="w-full bg-primary text-primary-foreground" size="lg">
@@ -166,27 +184,26 @@ const Resources = () => {
             </div>
           </TabsContent>
 
-          {/* KITABS TAB */}
+          {/* KITABS & TAJWEED SESSIONS TAB (Synced from Qira'at Sector) */}
           <TabsContent value="kitabs" className="mt-4 space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { title: "Riyadh as-Salihin", author: "Imam Nawawi", chapters: 372, icon: "📖", category: "Hadith" },
-                { title: "Tafsir Ibn Kathir", author: "Ibn Kathir", chapters: 114, icon: "📚", category: "Tafsir" },
-                { title: "Kitab at-Tawhid", author: "M. ibn Abd al-Wahhab", chapters: 67, icon: "🕌", category: "Aqeedah" },
-                { title: "Zad al-Ma'ad", author: "Ibn al-Qayyim", chapters: 5, icon: "⭐", category: "Seerah" },
-              ].map((k, i) => (
-                <motion.div key={k.title} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.04 }}>
-                  <Card className="border border-border bg-card hover:shadow-glow cursor-pointer transition-all h-full hover:border-primary/20">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {kitabs.map((k, i) => (
+                <motion.div key={k.id} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.04 }}>
+                  <Card
+                    className="border border-border bg-card hover:shadow-glow cursor-pointer transition-all h-full hover:border-primary/20"
+                    onClick={() => toast.success(`${k.title} — ${k.location || "Available via Qira'at Sector"}`)}
+                  >
                     <CardContent className="p-4 flex flex-col gap-2">
                       <div className="flex items-start justify-between">
-                        <span className="text-2xl">{k.icon}</span>
-                        <Badge variant="secondary" className="font-body text-[8px] px-1.5">{k.category}</Badge>
+                        <span className="text-2xl">{k.kind === "tajweed_session" ? "🎙️" : "📖"}</span>
+                        <Badge variant="secondary" className="font-body text-[9px] px-1.5">{k.category}</Badge>
                       </div>
                       <div>
                         <p className="font-body text-sm font-bold leading-tight">{k.title}</p>
-                        <p className="font-body text-[10px] text-muted-foreground mt-0.5">{k.author}</p>
+                        <p className="font-body text-[11px] text-muted-foreground mt-0.5">{k.author_or_speaker}</p>
+                        {k.description && <p className="font-body text-[11px] text-muted-foreground mt-1 line-clamp-2">{k.description}</p>}
                       </div>
-                      <span className="font-body text-[9px] text-muted-foreground">{k.chapters} chapters</span>
+                      <span className="font-body text-[10px] text-primary">{k.duration_or_pages || k.schedule_label}</span>
                     </CardContent>
                   </Card>
                 </motion.div>
@@ -194,39 +211,43 @@ const Resources = () => {
             </div>
           </TabsContent>
 
-          {/* VIDEOS TAB */}
+          {/* VIDEOS TAB (Synced from Qira'at Sector) */}
           <TabsContent value="videos" className="mt-4 space-y-4">
             <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-              {videoCategories.map(cat => (
-                <button key={cat} onClick={() => setVideoCategory(cat)}
+              {videoCategories.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setVideoCategory(cat)}
                   className={`px-3 py-1.5 rounded-full font-body text-xs whitespace-nowrap transition-all ${videoCategory === cat ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-secondary/80"}`}
-                >{cat}</button>
+                >
+                  {cat}
+                </button>
               ))}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {filteredVideos.map((v, i) => (
-                <motion.div key={v.title} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
-                  <Card className="border border-border bg-card hover:shadow-glow cursor-pointer transition-all group overflow-hidden">
+                <motion.div key={v.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
+                  <Card
+                    className="border border-border bg-card hover:shadow-glow cursor-pointer transition-all group overflow-hidden"
+                    onClick={() => toast.success(`Playing ${v.title} by ${v.author_or_speaker}`)}
+                  >
                     <CardContent className="p-0">
                       <div className="relative aspect-video bg-gradient-to-br from-secondary to-secondary/50 flex items-center justify-center">
-                        <span className="text-5xl">{v.thumb}</span>
+                        <span className="text-5xl">🎥</span>
                         <div className="absolute inset-0 bg-foreground/0 group-hover:bg-foreground/20 transition-all flex items-center justify-center">
                           <div className="w-12 h-12 rounded-full bg-primary/90 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all scale-75 group-hover:scale-100">
                             <Play className="h-6 w-6 text-primary-foreground ml-0.5" />
                           </div>
                         </div>
-                        <span className="absolute bottom-2 right-2 bg-card/95 text-foreground text-[10px] px-1.5 py-0.5 rounded font-body font-medium">{v.duration}</span>
-                        {v.category === "Shorts" && (
-                          <Badge className="absolute top-2 left-2 bg-destructive text-destructive-foreground text-[8px] px-1.5">SHORT</Badge>
-                        )}
+                        <span className="absolute bottom-2 right-2 bg-card/95 text-foreground text-[10px] px-1.5 py-0.5 rounded font-body font-medium">{v.duration_or_pages || "30:00"}</span>
                       </div>
                       <div className="p-3">
                         <p className="font-body text-sm font-semibold leading-tight line-clamp-2 mb-1.5">{v.title}</p>
-                        <p className="font-body text-xs text-muted-foreground">{v.speaker}</p>
+                        <p className="font-body text-xs text-muted-foreground">{v.author_or_speaker}</p>
                         <div className="flex items-center gap-3 mt-2 font-body text-[10px] text-muted-foreground">
-                          <span className="flex items-center gap-0.5"><Eye className="h-3 w-3" /> {v.views}</span>
-                          <span className="flex items-center gap-0.5"><ThumbsUp className="h-3 w-3" /> {v.likes}</span>
-                          <span className="flex items-center gap-0.5"><Clock className="h-3 w-3" /> {v.date}</span>
+                          <span className="flex items-center gap-0.5"><Eye className="h-3 w-3" /> {v.category}</span>
+                          <span className="flex items-center gap-0.5"><ThumbsUp className="h-3 w-3" /> +{v.xp_reward} XP</span>
+                          <span className="flex items-center gap-0.5"><Clock className="h-3 w-3" /> {v.schedule_label || "Recorded"}</span>
                         </div>
                       </div>
                     </CardContent>

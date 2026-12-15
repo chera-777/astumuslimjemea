@@ -5,7 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Newspaper, Calendar, Star, MapPin, Clock, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { fetchPortalNews, PORTAL_DATA_SYNC_EVENT, type PortalNewsItem } from "@/lib/portalDataStore";
 import eventTafsir from "@/assets/event-tafsir.jpg";
 import eventHadith from "@/assets/event-hadith.jpg";
 import eventFiqh from "@/assets/event-fiqh.jpg";
@@ -14,44 +16,14 @@ import eventMath from "@/assets/event-math.jpg";
 import eventCoding from "@/assets/event-coding.jpg";
 import { NaturePageHeader } from "@/components/layout/NaturePageHeader";
 
-const newsItems = [
-  {
-    title: "Annual Ramadan Program Announced",
-    summary: "The committee has released the full schedule for this year's Ramadan activities, including daily iftars, tarawih, and special lectures from renowned scholars.",
-    date: "March 5, 2026", readTime: "3 min read", category: "Ramadan", featured: true,
-    image: eventTafsir, location: "Main Masjid",
-  },
-  {
-    title: "New Tutoring Initiative for Freshmen",
-    summary: "Academic sector launches peer mentoring program pairing 4th and 5th year students with incoming freshmen across all departments.",
-    date: "March 4, 2026", readTime: "2 min read", category: "Academic", featured: false,
-    image: eventMath, location: "Academic Block",
-  },
-  {
-    title: "Inter-University Qur'an Competition",
-    summary: "ASTU Muslim Jemea will host the annual Qur'an recitation competition with participants from 6 universities. Registration open until April 10.",
-    date: "March 3, 2026", readTime: "4 min read", category: "Qira'at", featured: true,
-    image: eventChallenge, location: "Auditorium A",
-  },
-  {
-    title: "Community Service Day — Campus Cleanup",
-    summary: "Social sector organizing a campus-wide cleanup and beautification project. All groups encouraged to participate.",
-    date: "March 2, 2026", readTime: "2 min read", category: "Social", featured: false,
-    image: eventFiqh, location: "Campus-wide",
-  },
-  {
-    title: "Financial Transparency Report Published",
-    summary: "The financial sector has released Q1 2026 report detailing all donations received and allocations made.",
-    date: "March 1, 2026", readTime: "5 min read", category: "Financial", featured: false,
-    image: eventCoding, location: "Online",
-  },
-  {
-    title: "Election Timeline for 2026 Released",
-    summary: "The committee has published the official election schedule. Nominations open April 1st.",
-    date: "Feb 28, 2026", readTime: "3 min read", category: "Governance", featured: false,
-    image: eventHadith, location: "Committee Hall",
-  },
-];
+const categoryImages: Record<string, string> = {
+  Ramadan: eventTafsir,
+  Academic: eventMath,
+  "Qira'at": eventChallenge,
+  Social: eventFiqh,
+  Financial: eventCoding,
+  Governance: eventHadith,
+};
 
 const categoryColors: Record<string, string> = {
   Ramadan: "bg-teal/15 text-teal border-teal/30",
@@ -60,20 +32,55 @@ const categoryColors: Record<string, string> = {
   Social: "bg-accent/15 text-accent border-accent/30",
   Financial: "bg-primary/15 text-primary border-primary/30",
   Governance: "bg-accent/15 text-accent border-accent/30",
+  General: "bg-primary/15 text-primary border-primary/30",
 };
 
 const eventCategories = new Set(["Ramadan", "Qira'at", "Social"]);
 
 const News = () => {
+  const { profile } = useAuth();
   const [tab, setTab] = useState<"all" | "news" | "events">("all");
+  const [items, setItems] = useState<PortalNewsItem[]>([]);
+
+  const loadNews = useCallback(async () => {
+    const rows = await fetchPortalNews(profile?.university_id);
+    setItems(rows);
+  }, [profile?.university_id]);
+
+  useEffect(() => {
+    void loadNews();
+  }, [loadNews]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.hash === "#events") {
       setTab("events");
     }
-  }, []);
+    const onSync = (event: Event) => {
+      const scope = (event as CustomEvent<{ scope?: string }>).detail?.scope;
+      if (!scope || scope === "news") void loadNews();
+    };
+    window.addEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
+  }, [loadNews]);
 
-  const filtered = newsItems.filter((n) =>
+  const mapped = items.map((item) => {
+    const words = item.summary.trim().split(/\s+/).filter(Boolean).length;
+    const readMin = Math.max(2, Math.ceil(words / 45));
+    return {
+      ...item,
+      date: new Date(item.created_at).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+      readTime: `${readMin} min read`,
+      featured: item.is_featured,
+      image: categoryImages[item.category] || eventTafsir,
+      location: item.location || "ASTU Campus",
+    };
+  });
+
+  const filtered = mapped.filter((n) =>
     tab === "all" ? true : tab === "events" ? eventCategories.has(n.category) : !eventCategories.has(n.category)
   );
   const featured = filtered.find((n) => n.featured) || filtered[0];
@@ -85,12 +92,12 @@ const News = () => {
         title="News & Events — ASTU Muslim Jemea"
         description="Latest news, announcements, and upcoming community events from ASTU Muslim Jemea."
         path="/news"
-        jsonLd={newsItems.map((n) => ({
+        jsonLd={mapped.map((n) => ({
           "@context": "https://schema.org",
           "@type": "NewsArticle",
           headline: n.title,
           description: n.summary,
-          datePublished: n.date,
+          datePublished: n.created_at,
           articleSection: n.category,
         }))}
       />
@@ -113,23 +120,23 @@ const News = () => {
                       <Star className="h-3 w-3 mr-1" /> Featured
                     </Badge>
                   </div>
-                    <div className="pt-5">
-                      <Badge className={`${categoryColors[featured.category]} text-xs font-body border mb-3`}>{featured.category}</Badge>
-                      <h2 className="font-display text-2xl font-bold text-foreground leading-tight">{featured.title}</h2>
-                      <p className="font-body text-sm leading-relaxed text-muted-foreground mt-2 max-w-3xl">{featured.summary}</p>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4 text-xs text-muted-foreground font-body">
-                        <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {featured.date}</span>
-                        <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {featured.readTime}</span>
-                        <span className="flex items-center gap-1"><MapPin className="h-3 w-3" /> {featured.location}</span>
-                      </div>
+                  <div className="pt-5">
+                    <Badge className={`${categoryColors[featured.category] || categoryColors.General} text-xs font-body border mb-3`}>{featured.category}</Badge>
+                    <h2 className="font-display text-2xl font-bold text-foreground leading-tight">{featured.title}</h2>
+                    <p className="font-body text-sm leading-relaxed text-muted-foreground mt-2 max-w-3xl">{featured.summary}</p>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4 text-xs text-muted-foreground font-body">
+                      <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {featured.date}</span>
+                      <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {featured.readTime}</span>
+                      <span className="flex items-center gap-1"><MapPin className="h-3 w-3" /> {featured.location}</span>
                     </div>
+                  </div>
                 </article>
               </motion.div>
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {rest.map((n, i) => (
-                <motion.div key={n.title} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+                <motion.div key={n.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
                   <Card className="overflow-hidden border-border/60 hover:border-primary/40 transition-all group h-full">
                     <div className="flex flex-col">
                       <div className="relative aspect-[16/9] overflow-hidden">

@@ -1,3 +1,5 @@
+import type { UnitMembershipRecord } from "@/lib/portalRBAC";
+
 export type SidebarSectionKey =
   | "overview"
   | "worship"
@@ -331,7 +333,10 @@ export function groupSidebarItems(items: SidebarNavItem[]): SidebarNavSection[] 
   })).filter((section) => section.items.length > 0);
 }
 
-export function buildSidebarConfig(roles: string[]): PortalSidebarConfig {
+export function buildSidebarConfig(
+  roles: string[],
+  memberships: readonly UnitMembershipRecord[] = []
+): PortalSidebarConfig {
   let items = STUDENT_ITEMS;
   let portalLabel = "Student Portal";
 
@@ -349,11 +354,36 @@ export function buildSidebarConfig(roles: string[]): PortalSidebarConfig {
     ];
     portalLabel = "Admin Portal";
   } else if (roles.includes("committee")) {
+    const activeCommittees = memberships.filter(
+      (m) => m.portalKind === "committee" && m.isActive
+    );
     items = COMMITTEE_ITEMS;
-    portalLabel = "Committee Portal";
+    portalLabel =
+      activeCommittees.length === 1
+        ? activeCommittees[0].unitName
+        : "Committee Portal";
   } else if (roles.includes("amir")) {
-    items = AMIR_ITEMS;
-    portalLabel = "Amirs' Portal";
+    const activeAmir = memberships.filter(
+      (m) => m.portalKind === "amir_sector" && m.isActive
+    );
+    const hasGenAmir = activeAmir.some((m) => m.positionRole === "general_amir");
+    if (!hasGenAmir && activeAmir.length === 1) {
+      const only = activeAmir[0];
+      const suffix = only.division === "sisters" ? "-s" : "";
+      items = [
+        {
+          ...AMIR_ITEMS[0],
+          title: only.unitName,
+          url: `/portal/amirs/${only.unitSlug}${suffix}`,
+          subtitle: "Assigned sector workspace",
+        },
+        ...AMIR_ITEMS.slice(1),
+      ];
+      portalLabel = `${only.unitName} Amir`;
+    } else {
+      items = AMIR_ITEMS;
+      portalLabel = hasGenAmir ? "General Amir Portal" : "Amirs' Portal";
+    }
   } else if (roles.includes("guest")) {
     items = GUEST_ITEMS;
     portalLabel = "Guest Portal";

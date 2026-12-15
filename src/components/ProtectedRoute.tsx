@@ -11,12 +11,10 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
-  const { user, roles, loading, authError, retryAuth, signOut } = useAuth();
+  const { user, roles, memberships, isActiveAccount, loading, authError, retryAuth, signOut } = useAuth();
 
   if (loading) {
-    return (
-      <LoadingScreen />
-    );
+    return <LoadingScreen />;
   }
 
   if (!isSupabaseConfigured && (!allowedRoles || allowedRoles.length === 0)) {
@@ -24,11 +22,33 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   }
 
   if (!user) return <Navigate to="/" replace />;
-  if (authError) return <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"><p role="alert">{authError}</p><Button onClick={() => void retryAuth()}>Try again</Button><Button variant="outline" onClick={() => void signOut()}>Sign out</Button></div>;
+
+  if (!isActiveAccount) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <p role="alert" className="text-sm text-destructive max-w-md">
+          This portal account has been deactivated by an administrator. Contact your General Amir or System Admin.
+        </p>
+        <Button variant="outline" onClick={() => void signOut()}>
+          Sign out
+        </Button>
+      </div>
+    );
+  }
+
+  if (authError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <p role="alert">{authError}</p>
+        <Button onClick={() => void retryAuth()}>Try again</Button>
+        <Button variant="outline" onClick={() => void signOut()}>Sign out</Button>
+      </div>
+    );
+  }
 
   if (allowedRoles && allowedRoles.length > 0) {
-    const hasAccess = roles.some(r => allowedRoles.includes(r));
-    if (!hasAccess) return <Navigate to={portalHome(roles)} replace />;
+    const hasAccess = roles.some((r) => allowedRoles.includes(r));
+    if (!hasAccess) return <Navigate to={portalHome(roles, memberships)} replace />;
   }
 
   return <>{children}</>;

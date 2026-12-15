@@ -1,6 +1,15 @@
-import { createContext, useContext, useEffect, useState, useCallback, useRef, ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo, ReactNode } from "react";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
+import {
+  buildRBACContext,
+  type PermissionMap,
+  type PortalKind,
+  type PositionRole,
+  type RBACContext,
+  type UnitMembershipRecord,
+} from "@/lib/portalRBAC";
+import type { GenderDivision } from "@/lib/portalWorkflows";
 
 export interface Profile {
   id: string;
@@ -17,6 +26,7 @@ export interface Profile {
   profile_photo_url: string | null;
   id_card_url: string | null;
   is_verified: boolean;
+  is_active?: boolean;
 }
 
 interface AuthContextType {
@@ -24,6 +34,9 @@ interface AuthContextType {
   session: Session | null;
   profile: Profile | null;
   roles: string[];
+  memberships: UnitMembershipRecord[];
+  isActiveAccount: boolean;
+  rbac: RBACContext;
   loading: boolean;
   authError: string | null;
   oauthError: string | null;
@@ -34,11 +47,16 @@ interface AuthContextType {
   refreshProfile: () => Promise<void>;
 }
 
+const DEFAULT_RBAC = buildRBACContext({ roles: [], memberships: [], isActiveAccount: true });
+
 const AuthContext = createContext<AuthContextType>({
   user: null,
   session: null,
   profile: null,
   roles: [],
+  memberships: [],
+  isActiveAccount: true,
+  rbac: DEFAULT_RBAC,
   loading: true,
   authError: null,
   oauthError: null,
@@ -59,15 +77,45 @@ function extractOAuthErrorFromUrl(): string | null {
   const errDesc = searchParams.get("error_description") ?? hashParams.get("error_description");
   if (!errCode && !errDesc) return null;
 
-  // Clean OAuth error parameters from browser history without triggering reload
   const cleanUrl = window.location.pathname;
   window.history.replaceState({}, document.title, cleanUrl);
 
   if (errCode === "access_denied") {
     return "Google sign-in was cancelled. You can try again anytime.";
   }
-  const readable = (errDesc ?? errCode ?? "Google sign-in failed.").replace(/\+/g, " ");
-  return readable;
+  return (errDesc ?? errCode ?? "Google sign-in failed.").replace(/\+/g, " ");
+}
+
+interface RawMembershipRow {
+  id: string;
+  user_id: string;
+  university_id: string;
+  unit_id: string;
+  portal_kind: string;
+  division: string;
+  position_role: string;
+  custom_title: string | null;
+  permissions: Record<string, boolean> | null;
+  is_active: boolean;
+  portal_units?: { slug?: string; name?: string } | { slug?: string; name?: string }[] | null;
+}
+
+function mapMembershipRow(row: RawMembershipRow): UnitMembershipRecord {
+  const unitInfo = Array.isArray(row.portal_units) ? row.portal_units[0] : row.portal_units;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    universityId: row.university_id,
+    unitId: row.unit_id,
+    unitSlug: unitInfo?.slug ?? "main",
+    unitName: unitInfo?.name ?? "Sector",
+    portalKind: (row.portal_kind === "committee" ? "committee" : "amir_sector") as PortalKind,
+    division: (row.division === "sisters" || row.division === "both" ? row.division : "brothers") as GenderDivision | "both",
+    positionRole: row.position_role as PositionRole,
+    customTitle: row.custom_title,
+    permissions: (row.permissions ?? {}) as PermissionMap,
+    isActive: row.is_active,
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -75,6 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [roles, setRoles] = useState<string[]>([]);
+  const [memberships, setMemberships] = useState<UnitMembershipRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(() => extractOAuthErrorFromUrl());
@@ -83,24 +132,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const currentUserId = useRef<string | null>(null);
   const inFlightLoadRef = useRef<{ userId: string; promise: Promise<boolean | undefined> } | null>(null);
+
   const loadUserRecords = useCallback(async (userId: string) => {
     if (inFlightLoadRef.current?.userId === userId) {
       return inFlightLoadRef.current.promise;
     }
     const promise = (async () => {
       try {
-        const [profileResult, roleResult] = await Promise.all([
+        const [profileResult, roleResult, membershipResult] = await Promise.all([
           supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
           supabase.from("user_roles").select("role").eq("user_id", userId),
+          supabase
+            .from("unit_memberships")
+            .select("id, user_id, university_id, unit_id, portal_kind, division, position_role, custom_title, permissions, is_active, portal_units(slug, name)")
+            .eq("user_id", userId)
+            .eq("is_active", true),
         ]);
+
         if (currentUserId.current !== userId) return;
-        if (profileResult.error || roleResult.error) throw new Error("Could not load your profile and portal access. Please try again.");
-        setProfile(profileResult.data as Profile | null);
-        setRoles(roleResult.data?.map(r => r.role) ?? []);
+        if (profileResult.error || roleResult.error) {
+          throw new Error("Could not load your profile and portal access. Please try again.");
+        }
+
+        const loadedProfile = profileResult.data as Profile | null;
+        if (loadedProfile && loadedProfile.is_active === false) {
+          await supabase.auth.signOut();
+          currentUserId.current = null;
+          setUser(null);
+          setSession(null);
+          setProfile(null);
+          setRoles([]);
+          setMemberships([]);
+          setAuthError("This portal account has been deactivated by an administrator.");
+          return false;
+        }
+
+        setProfile(loadedProfile);
+        setRoles(roleResult.data?.map((r) => r.role) ?? []);
+        if (!membershipResult.error && Array.isArray(membershipResult.data)) {
+          setMemberships(
+            (membershipResult.data as unknown as RawMembershipRow[]).map(mapMembershipRow)
+          );
+        } else {
+          setMemberships([]);
+        }
         setAuthError(null);
         return true;
       } catch {
-        if (currentUserId.current === userId) setAuthError("Could not load your profile and portal access. Please try again.");
+        if (currentUserId.current === userId) {
+          setAuthError("Could not load your profile and portal access. Please try again.");
+        }
         return false;
       } finally {
         if (inFlightLoadRef.current?.userId === userId) {
@@ -112,9 +193,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     inFlightLoadRef.current = { userId, promise };
     return promise;
   }, []);
+
   const refreshProfile = useCallback(async () => {
-    if (user && !(await loadUserRecords(user.id))) throw new Error("Your changes were saved, but your profile could not be refreshed. Please try again.");
+    if (user && !(await loadUserRecords(user.id))) {
+      throw new Error("Your changes were saved, but your profile could not be refreshed. Please try again.");
+    }
   }, [user, loadUserRecords]);
+
   const retryAuth = useCallback(async () => {
     if (!user) return;
     setLoading(true);
@@ -124,36 +209,70 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     let sessionRevision = 0;
-    const applySession = (session: Session | null) => {
+
+    const applySession = (nextSession: Session | null) => {
       if (!active) return;
-      const nextId = session?.user.id ?? null;
-      if (nextId !== currentUserId.current) { setProfile(null); setRoles([]); }
+      const nextId = nextSession?.user.id ?? null;
+      if (nextId !== currentUserId.current) {
+        setProfile(null);
+        setRoles([]);
+        setMemberships([]);
+      }
       currentUserId.current = nextId;
-      setSession(session); setUser(session?.user ?? null);
-      if (nextId) { setOauthError(null); setLoading(true); setTimeout(() => { if (active) void loadUserRecords(nextId); }, 0); }
-      else { setAuthError(null); setLoading(false); }
+      setSession(nextSession);
+      setUser(nextSession?.user ?? null);
+      if (nextId) {
+        setOauthError(null);
+        setLoading(true);
+        setTimeout(() => {
+          if (active) void loadUserRecords(nextId);
+        }, 0);
+      } else {
+        setAuthError(null);
+        setLoading(false);
+      }
     };
+
     if (!isSupabaseConfigured) {
       setAuthError(null);
       setLoading(false);
-      return () => { active = false; currentUserId.current = null; };
+      return () => {
+        active = false;
+        currentUserId.current = null;
+      };
     }
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => { sessionRevision += 1; applySession(session); }
-    );
-    // Validate any stored session with Supabase before trusting it for access.
-    const initialRevision = sessionRevision;
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!active || sessionRevision !== initialRevision) return;
-      if (!session) { applySession(null); return; }
-      const { data: { user }, error } = await supabase.auth.getUser();
-      if (!active || sessionRevision !== initialRevision) return;
-      if (error || !user) { applySession(null); return; }
-      applySession(session);
-    }).catch(() => {
-      if (active && sessionRevision === initialRevision) applySession(null);
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      sessionRevision += 1;
+      applySession(nextSession);
     });
-    return () => { active = false; currentUserId.current = null; subscription.unsubscribe(); };
+
+    const initialRevision = sessionRevision;
+    supabase.auth
+      .getSession()
+      .then(async ({ data: { session: stored } }) => {
+        if (!active || sessionRevision !== initialRevision) return;
+        if (!stored) {
+          applySession(null);
+          return;
+        }
+        const { data: { user: validUser }, error } = await supabase.auth.getUser();
+        if (!active || sessionRevision !== initialRevision) return;
+        if (error || !validUser) {
+          applySession(null);
+          return;
+        }
+        applySession(stored);
+      })
+      .catch(() => {
+        if (active && sessionRevision === initialRevision) applySession(null);
+      });
+
+    return () => {
+      active = false;
+      currentUserId.current = null;
+      subscription.unsubscribe();
+    };
   }, [loadUserRecords]);
 
   const signOut = async () => {
@@ -166,6 +285,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setProfile(null);
     setRoles([]);
+    setMemberships([]);
     setAuthError(null);
     setLoading(false);
   };
@@ -176,8 +296,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
+  const isActiveAccount = profile ? profile.is_active !== false : true;
+  const rbac = useMemo(
+    () =>
+      buildRBACContext({
+        userId: user?.id ?? null,
+        roles: !isSupabaseConfigured && roles.length === 0 ? ["student", "admin", "amir", "committee"] : roles,
+        memberships,
+        isActiveAccount,
+      }),
+    [user?.id, roles, memberships, isActiveAccount]
+  );
+
   return (
-    <AuthContext.Provider value={{ user, session, profile, roles, loading, authError, oauthError, clearOAuthError, retryAuth, signOut, signOutOtherDevices, refreshProfile }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        session,
+        profile,
+        roles,
+        memberships,
+        isActiveAccount,
+        rbac,
+        loading,
+        authError,
+        oauthError,
+        clearOAuthError,
+        retryAuth,
+        signOut,
+        signOutOtherDevices,
+        refreshProfile,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

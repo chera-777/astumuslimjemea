@@ -78,7 +78,7 @@ export function AppSidebar() {
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
   const location = useLocation();
-  const { roles, profile } = useAuth();
+  const { roles, memberships, profile } = useAuth();
   const { nextPrayer, nextTime, hijriDate, city } = usePrayerTimes();
   const { xp, level, progress } = useXp();
 
@@ -113,8 +113,8 @@ export function AppSidebar() {
   }, [collapsed]);
 
   const { portalLabel, sections, studentSwitchItem } = useMemo(
-    () => buildSidebarConfig(roles),
-    [roles]
+    () => buildSidebarConfig(roles, memberships),
+    [roles, memberships]
   );
 
   const visibleSections = useMemo(
