@@ -78,7 +78,7 @@ const App = () => (
             <Route path="/groups" element={<ProtectedRoute><Groups /></ProtectedRoute>} />
             <Route path="/news" element={<ProtectedRoute><News /></ProtectedRoute>} />
             <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />
-            <Route path="/services/:serviceSlug" element={<ProtectedRoute><ServiceDetail key={window.location.pathname} /></ProtectedRoute>} />
+            <Route path="/services/:serviceSlug" element={<ProtectedRoute><ServiceDetail /></ProtectedRoute>} />
             <Route path="/ramadan" element={<ProtectedRoute><Ramadan /></ProtectedRoute>} />
             <Route path="/prayer-times" element={<ProtectedRoute><PrayerTimes /></ProtectedRoute>} />
             <Route path="/support" element={<ProtectedRoute><Support /></ProtectedRoute>} />

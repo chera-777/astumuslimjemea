@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router-dom";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, Send, Leaf } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -25,6 +25,7 @@ export default function ServiceDetail() {
   const [subject, setSubject] = useState("");
   const [details, setDetails] = useState("");
   const [location, setLocation] = useState("");
+  useEffect(() => { setSubject(""); setDetails(""); setLocation(""); }, [serviceSlug]);
   const key = ["service-requests", user?.id, profile?.university_id, serviceSlug];
   const requests = useQuery({
     queryKey: key,
@@ -77,7 +78,7 @@ export default function ServiceDetail() {
             {requests.isError && <div role="alert"><p>Could not load your requests.</p><Button variant="outline" onClick={() => void requests.refetch()}>Retry</Button></div>}
             {profile && requests.isSuccess && !requests.data.length && <p className="text-sm text-muted-foreground">No requests yet. Your submissions and staff responses will appear here.</p>}
             {requests.data?.map(r => <article key={r.id} className="rounded-xl border border-border bg-secondary/40 p-4 space-y-2">
-              <div className="flex flex-wrap justify-between gap-2"><h3 className="font-semibold break-words">{r.subject}</h3><Badge variant="secondary" className="capitalize">{r.status.replaceAll("_", " ")}</Badge></div>
+              <div className="flex flex-wrap justify-between gap-2"><h3 className="font-semibold break-words">{r.subject}</h3><Badge variant="secondary" className="capitalize">{r.status.replace(/_/g, " ")}</Badge></div>
               <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words">{r.details}</p>
               <p className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleDateString()}</p>
               {r.staff_note && <p className="text-sm border-t border-border pt-2 whitespace-pre-wrap break-words"><strong>Staff response: </strong>{r.staff_note}</p>}
