@@ -90,6 +90,207 @@ export type Database = {
         }
         Relationships: []
       }
+      committee_decisions: {
+        Row: {
+          committee_slug: string
+          created_at: string
+          created_by: string | null
+          division: string
+          id: string
+          outcome: string
+          summary: string
+          title: string
+          university_id: string
+          updated_at: string
+          votes_against: number
+          votes_for: number
+        }
+        ComputedFields: never
+        Insert: {
+          committee_slug?: string
+          created_at?: string
+          created_by?: string | null
+          division?: string
+          id?: string
+          outcome?: string
+          summary?: string
+          title: string
+          university_id: string
+          updated_at?: string
+          votes_against?: number
+          votes_for?: number
+        }
+        Update: {
+          committee_slug?: string
+          created_at?: string
+          created_by?: string | null
+          division?: string
+          id?: string
+          outcome?: string
+          summary?: string
+          title?: string
+          university_id?: string
+          updated_at?: string
+          votes_against?: number
+          votes_for?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "committee_decisions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "committee_decisions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "v_university_leaderboard"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "committee_decisions_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      committee_meeting_participants: {
+        Row: {
+          created_at: string
+          is_host: boolean
+          is_muted: boolean
+          is_video_on: boolean
+          joined_at: string
+          meeting_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          is_host?: boolean
+          is_muted?: boolean
+          is_video_on?: boolean
+          joined_at?: string
+          meeting_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          is_host?: boolean
+          is_muted?: boolean
+          is_video_on?: boolean
+          joined_at?: string
+          meeting_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "committee_meeting_participants_meeting_id_fkey"
+            columns: ["meeting_id"]
+            isOneToOne: false
+            referencedRelation: "committee_meetings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "committee_meeting_participants_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "committee_meeting_participants_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "v_university_leaderboard"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      committee_meetings: {
+        Row: {
+          created_at: string
+          description: string
+          ended_at: string | null
+          host_id: string
+          id: string
+          invited_user_ids: string[]
+          meeting_type: string
+          notifications_sent_at: string | null
+          scheduled_date: string
+          scheduled_time: string
+          started_at: string | null
+          status: string
+          title: string
+          university_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string
+          ended_at?: string | null
+          host_id: string
+          id?: string
+          invited_user_ids?: string[]
+          meeting_type?: string
+          notifications_sent_at?: string | null
+          scheduled_date: string
+          scheduled_time: string
+          started_at?: string | null
+          status?: string
+          title: string
+          university_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          ended_at?: string | null
+          host_id?: string
+          id?: string
+          invited_user_ids?: string[]
+          meeting_type?: string
+          notifications_sent_at?: string | null
+          scheduled_date?: string
+          scheduled_time?: string
+          started_at?: string | null
+          status?: string
+          title?: string
+          university_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "committee_meetings_host_id_fkey"
+            columns: ["host_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "committee_meetings_host_id_fkey"
+            columns: ["host_id"]
+            isOneToOne: false
+            referencedRelation: "v_university_leaderboard"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "committee_meetings_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       community_call_participants: {
         Row: {
           call_id: string
@@ -1851,6 +2052,28 @@ export type Database = {
       invite_call_participants: {
         Args: { _call_id: string; _user_ids: string[] }
         Returns: undefined
+      }
+      portal_staff_directory: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          assigned_at: string
+          custom_title: string
+          department: string
+          division: string
+          full_name: string
+          gender: string
+          is_active: boolean
+          is_verified: boolean
+          membership_id: string
+          permissions: Json
+          portal_kind: string
+          position_role: string
+          unit_id: string
+          unit_name: string
+          unit_slug: string
+          user_id: string
+          username: string
+        }[]
       }
       update_community_call_status: {
         Args: { _call_id: string; _duration_sec?: number; _status: string }
