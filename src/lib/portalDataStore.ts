@@ -69,11 +69,10 @@ export interface StaffDirectoryMember {
 
 const DEFAULT_UNITS: Omit<PortalUnitRecord, "university_id">[] = [
   { id: "unit-main", portal_kind: "amir_sector", slug: "main", name: "Main Sector", description: "Overall leadership, cross-sector alignment, university liaison, and community vision.", division_scope: "parallel", is_active: true, sort_order: 1 },
-  { id: "unit-academic", portal_kind: "amir_sector", slug: "academic", name: "Academic Sector", description: "Senior-freshman tutoring clinics, study materials, exam calendars, and mentorship.", division_scope: "parallel", is_active: true, sort_order: 2 },
-  { id: "unit-crowd", portal_kind: "amir_sector", slug: "crowd", name: "Crowd Sector", description: "Campus mobilization, Jumu'ah & Ramadan hall crowd flow, and student steward logistics.", division_scope: "parallel", is_active: true, sort_order: 3 },
+  { id: "unit-qiraat", portal_kind: "amir_sector", slug: "qiraat", name: "Qira'at Sector", description: "Qur'an recitation circles, tajweed coaching, hifz competitions, and Zikr challenges.", division_scope: "parallel", is_active: true, sort_order: 2 },
+  { id: "unit-academic", portal_kind: "amir_sector", slug: "academic", name: "Academic Sector", description: "Senior-freshman tutoring clinics, study materials, exam calendars, and mentorship.", division_scope: "parallel", is_active: true, sort_order: 3 },
   { id: "unit-financial", portal_kind: "amir_sector", slug: "financial", name: "Financial Sector", description: "Sadaqah & Zakat campaigns, meal card stipends, scholarships, and open financial ledger.", division_scope: "parallel", is_active: true, sort_order: 4 },
   { id: "unit-social", portal_kind: "amir_sector", slug: "social", name: "Social Sector", description: "Halal social gatherings, lost-and-found recovery, dorm welfare, and peer well-being.", division_scope: "parallel", is_active: true, sort_order: 5 },
-  { id: "unit-qiraat", portal_kind: "amir_sector", slug: "qiraat", name: "Qira'at Sector", description: "Qur'an recitation circles, tajweed coaching, hifz competitions, and Zikr challenges.", division_scope: "parallel", is_active: true, sort_order: 6 },
   { id: "unit-election", portal_kind: "committee", slug: "election", name: "Election & Shura Committee", description: "Annual sector nominations, verified anonymous balloting, vote tallying, and council resolutions.", division_scope: "parallel", is_active: true, sort_order: 1 },
   { id: "unit-khadim", portal_kind: "committee", slug: "khadim", name: "Khadim Service Committee", description: "Ramadan and regular volunteer approvals, randomized fair scheduling, and meal hall coordination.", division_scope: "parallel", is_active: true, sort_order: 2 },
   { id: "unit-welfare", portal_kind: "committee", slug: "welfare", name: "Grievance & Oversight Committee", description: "Confidential grievance resolution, halal privacy compliance, and sector audit sign-offs.", division_scope: "parallel", is_active: true, sort_order: 3 },
@@ -147,6 +146,12 @@ export async function createPortalUnit(params: {
   return { ok: true, unit: localUnit };
 }
 
+export const LOCAL_STAFF_CACHE_KEY = "astu:local_staff_roster_v1";
+
+export function emitPortalRosterSync() {
+  emitSync("staff_roster");
+}
+
 export async function fetchPortalStaffDirectory(): Promise<StaffDirectoryMember[]> {
   if (isSupabaseConfigured) {
     const { data, error } = await untypedSupabase.rpc("portal_staff_directory");
@@ -154,7 +159,7 @@ export async function fetchPortalStaffDirectory(): Promise<StaffDirectoryMember[
       return data as StaffDirectoryMember[];
     }
   }
-  return [];
+  return readLocal<StaffDirectoryMember[]>(LOCAL_STAFF_CACHE_KEY, []);
 }
 
 // ============================================================================

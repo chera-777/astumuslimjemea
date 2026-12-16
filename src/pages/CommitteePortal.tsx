@@ -1,5 +1,6 @@
 import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { SEO } from "@/components/SEO";
 import { AnalyticsDashboard } from "@/components/AnalyticsDashboard";
@@ -134,13 +135,45 @@ const INITIAL_ANNOUNCEMENTS: CommitteeAnnouncement[] = [
   { id: "ca-2", title: "Ramadan Khadim Fair Shift Roster Released", body: "Approved volunteers can view their randomly balanced dates in the Khadims portal.", date: "2026-03-25", pinned: false },
 ];
 
+const UNIT_TO_DEFAULT_TAB: Record<CommitteeUnitSlug, string> = {
+  election: "elections",
+  khadim: "khadims",
+  welfare: "grievances",
+};
+
 export default function CommitteePortal() {
-  const { user, profile, rbac } = useAuth();
-  const [committeeSlug, setCommitteeSlug] = useState<CommitteeUnitSlug>("election");
+  const { user, profile, roles, rbac, isSuperAdmin } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const unitParam = searchParams.get("unit");
+  const initialUnit: CommitteeUnitSlug =
+    unitParam === "khadim" || unitParam === "welfare" ? unitParam : "election";
+  const [committeeSlug, setCommitteeSlug] = useState<CommitteeUnitSlug>(initialUnit);
+  const [activeTab, setActiveTab] = useState<string>(UNIT_TO_DEFAULT_TAB[initialUnit]);
   const [division, setDivision] = useState<GenderDivision>(
     profile?.gender?.toLowerCase() === "female" ? "sisters" : "brothers"
   );
 
+  useEffect(() => {
+    if (unitParam === "election" || unitParam === "khadim" || unitParam === "welfare") {
+      setCommitteeSlug(unitParam);
+      setActiveTab(UNIT_TO_DEFAULT_TAB[unitParam]);
+    }
+  }, [unitParam]);
+
+  const selectCommitteeUnit = (slug: CommitteeUnitSlug) => {
+    setCommitteeSlug(slug);
+    setActiveTab(UNIT_TO_DEFAULT_TAB[slug]);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("unit", slug);
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const canReturnToDirectory = isSuperAdmin || roles.includes("admin");
   const canManageElections = hasUnitPermission(rbac, "committee", "election", "manage_elections", division);
   const canManageKhadims = hasUnitPermission(rbac, "committee", "khadim", "manage_khadims", division);
   const canManageGrievances = hasUnitPermission(rbac, "committee", "welfare", "manage_grievances", division);
@@ -554,6 +587,18 @@ export default function CommitteePortal() {
           ]}
           actions={
             <div className="flex flex-wrap items-center gap-2">
+              {canReturnToDirectory && (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="secondary"
+                  className="h-9 text-xs bg-white/15 hover:bg-white/25 text-white border border-white/20 whitespace-nowrap"
+                >
+                  <Link to="/admin?tab=directory" className="gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5" /> Portal Directory
+                  </Link>
+                </Button>
+              )}
               <div className="inline-flex items-center gap-1 rounded-xl border border-white/25 bg-white/10 p-1">
                 <button
                   type="button"
@@ -608,7 +653,7 @@ export default function CommitteePortal() {
                 type="button"
                 size="sm"
                 variant={committeeSlug === u.slug ? "default" : "outline"}
-                onClick={() => setCommitteeSlug(u.slug)}
+                onClick={() => selectCommitteeUnit(u.slug)}
                 className="h-7 text-xs"
               >
                 {u.label}
@@ -617,7 +662,7 @@ export default function CommitteePortal() {
           </div>
         </div>
 
-        <Tabs defaultValue="elections" className="w-full space-y-4">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-4">
           <TabsList className="w-full flex flex-wrap sm:grid sm:grid-cols-6 h-auto gap-1 p-1 bg-secondary/60">
             <TabsTrigger value="elections" className="flex-1 text-xs py-2 gap-1.5 whitespace-nowrap">
               <Vote className="h-3.5 w-3.5" /> Elections
@@ -1022,11 +1067,10 @@ export default function CommitteePortal() {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="main">Main Sector</SelectItem>
+                  <SelectItem value="qiraat">Qira&apos;at Sector</SelectItem>
                   <SelectItem value="academic">Academic Sector</SelectItem>
-                  <SelectItem value="crowd">Crowd Sector</SelectItem>
                   <SelectItem value="financial">Financial Sector</SelectItem>
                   <SelectItem value="social">Social Sector</SelectItem>
-                  <SelectItem value="qiraat">Qira&apos;at Sector</SelectItem>
                 </SelectContent>
               </Select>
             </div>

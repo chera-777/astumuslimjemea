@@ -2,11 +2,10 @@ export type GenderDivision = "brothers" | "sisters";
 
 export type AmirSectorKey =
   | "main"
+  | "qiraat"
   | "academic"
-  | "crowd"
   | "financial"
-  | "social"
-  | "qiraat";
+  | "social";
 
 export interface SectorTaskItem {
   id: string;
@@ -229,39 +228,6 @@ const BROTHERS_SECTORS: Record<AmirSectorKey, Omit<AmirSectorDefinition, "slug" 
       { id: "sr-b-2", title: "Lost & Found Recovery Log", date: "February 2026", summary: "19 of 22 reported items reunited with owners.", author: "Br. Zayd" },
     ],
   },
-  crowd: {
-    key: "crowd",
-    title: "Crowd Sector",
-    headTitle: "Amir",
-    headName: "Amir Tariq",
-    description: "Campus mobilization, Masjid prayer & Iftar crowd flow, Jumu'ah hall stewardship, and event capacity coordination.",
-    accentGradient: "gradient-teal",
-    focusAreas: ["Masjid & Iftar crowd flow", "Jumu'ah & Eid hall logistics", "Student steward mobilization"],
-    kpis: [
-      { label: "Active Stewards", value: "32", hint: "Crowd coordinators" },
-      { label: "Peak Capacity", value: "1,250", hint: "Jumu'ah & Iftar halls" },
-      { label: "Events Mobilized", value: "14", hint: "Zero bottlenecks" },
-      { label: "Turnout Avg", value: "93%", hint: "Campaign attendance" },
-    ],
-    tasks: [
-      { id: "c-b-1", title: "Organize Friday Jumu'ah courtyard entry & exit lanes", status: "in-progress", priority: "high", due: "This Friday", assignee: "Amir Tariq" },
-      { id: "c-b-2", title: "Coordinate Iftar dining hall seating stewards with Khadims", status: "completed", priority: "high", due: "Completed", assignee: "Br. Nuh" },
-      { id: "c-b-3", title: "Deploy campus outreach posters for Academic & Qira'at seminars", status: "pending", priority: "medium", due: "Next Monday", assignee: "Br. Musa" },
-    ],
-    programs: [
-      { id: "cp-b-1", title: "Jumu'ah & Prayer Hall Flow Team", schedule: "Fridays · 11:45 AM – 1:45 PM", location: "Main ASTU Masjid", metricLabel: "Stewards", metricValue: "16 assigned", status: "active" },
-      { id: "cp-b-2", title: "Ramadan Iftar & Taraweeh Crowd Desk", schedule: "Daily · Sunset – Isha", location: "Dining Hall & Courtyard", metricLabel: "Throughput", metricValue: "600+ students/hr", status: "active" },
-    ],
-    members: [
-      { id: "cm-b-1", name: "Amir Tariq", role: "General Crowd Amir", department: "Civil Engineering", year: "5th Year", status: "active" },
-      { id: "cm-b-2", name: "Br. Nuh", role: "Deputy Crowd Amir", department: "Mechanical Engineering", year: "4th Year", status: "active" },
-      { id: "cm-b-3", name: "Br. Musa", role: "Steward Coordinator", department: "Software Engineering", year: "3rd Year", status: "active" },
-    ],
-    reports: [
-      { id: "cr-b-1", title: "Jumu'ah & Major Gathering Crowd Flow Audit", date: "March 2026", summary: "Avg masjid egress time reduced by 40% across all courtyard wings.", author: "Amir Tariq" },
-      { id: "cr-b-2", title: "Campus Seminar Mobilization Log", date: "February 2026", summary: "Over 950 attendees coordinated safely across 4 halls.", author: "Br. Nuh" },
-    ],
-  },
 };
 
 const SISTERS_OVERLAYS: Record<
@@ -370,25 +336,6 @@ const SISTERS_OVERLAYS: Record<
       { label: "Satisfaction", value: "96%", hint: "Feedback score" },
     ],
   },
-  crowd: {
-    headName: "Amirah Sumayya",
-    description: "Sisters' hall entry coordination, Jumu'ah & Ramadan sisters wing crowd flow, and campus outreach.",
-    members: [
-      { id: "cm-s-1", name: "Amirah Sumayya", role: "General Crowd Amirah", department: "Architecture", year: "5th Year", status: "active" },
-      { id: "cm-s-2", name: "Sr. Rahma", role: "Deputy Crowd Amirah", department: "Software Engineering", year: "4th Year", status: "active" },
-      { id: "cm-s-3", name: "Sr. Asiya", role: "Wing Steward", department: "Chemical Engineering", year: "3rd Year", status: "active" },
-    ],
-    tasks: [
-      { id: "c-s-1", title: "Coordinate sisters' prayer wing capacity & wudu signage", status: "in-progress", priority: "high", due: "This Friday", assignee: "Amirah Sumayya" },
-      { id: "c-s-2", title: "Manage sisters' lecture hall entry stewards for weekend seminar", status: "completed", priority: "medium", due: "Completed", assignee: "Sr. Rahma" },
-    ],
-    kpis: [
-      { label: "Sisters Stewards", value: "18", hint: "Active coordinators" },
-      { label: "Wing Capacity", value: "480", hint: "Sisters hall" },
-      { label: "Events Covered", value: "11", hint: "This semester" },
-      { label: "Halal Privacy", value: "100%", hint: "Dedicated access" },
-    ],
-  },
 };
 
 export function resolveAmirSector(rawSlug?: string): AmirSectorDefinition {
@@ -396,7 +343,7 @@ export function resolveAmirSector(rawSlug?: string): AmirSectorDefinition {
   const isSisters = normalized.endsWith("-s");
   const baseKeyRaw = isSisters ? normalized.slice(0, -2) : normalized;
   const key: AmirSectorKey = (
-    ["main", "academic", "crowd", "financial", "social", "qiraat"] as AmirSectorKey[]
+    ["main", "qiraat", "academic", "financial", "social"] as AmirSectorKey[]
   ).includes(baseKeyRaw as AmirSectorKey)
     ? (baseKeyRaw as AmirSectorKey)
     : "main";
@@ -427,7 +374,7 @@ export function resolveAmirSector(rawSlug?: string): AmirSectorDefinition {
 }
 
 export function listAllAmirSectors(division: GenderDivision): AmirSectorDefinition[] {
-  const keys: AmirSectorKey[] = ["main", "academic", "crowd", "financial", "social", "qiraat"];
+  const keys: AmirSectorKey[] = ["main", "qiraat", "academic", "financial", "social"];
   return keys.map((k) => resolveAmirSector(division === "sisters" ? `${k}-s` : k));
 }
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type FormEvent } from "react";
+import { useState, useEffect, useCallback, useRef, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { SEO } from "@/components/SEO";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -19,12 +19,14 @@ import {
 } from "@/components/ui/select";
 import {
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
   FileCheck,
   FileUp,
   HelpCircle,
   History,
+  IdCard,
   Loader2,
   LockKeyhole,
   RefreshCw,
@@ -35,15 +37,23 @@ import {
   UserCheck,
   XCircle,
 } from "lucide-react";
-import { ASTU_DEPARTMENTS, CLASS_YEARS } from "@/lib/astuDepartments";
+import {
+  ASTU_DEPARTMENTS,
+  CLASS_YEARS,
+  SEMESTERS,
+  getAcademicSchoolOptions,
+  getDepartmentsForAcademicSelection,
+  requiresSchoolSelection,
+} from "@/lib/astuDepartments";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
-  VERIFICATION_WORKFLOW_STEPS,
+  VERIFICATION_STEPS_BY_METHOD,
   checkConsistency,
   extractIdMetadataFromText,
   getVerificationProgress,
   validateAstuStudentId,
+  type ActiveVerificationMethodOption,
   type VerificationStatus,
 } from "@/features/verification/verificationLogic";
 import {
@@ -53,6 +63,7 @@ import {
   runAutomatedPortalLookup,
   submitIdCardVerification,
   uploadStudentIdCard,
+  type AutomatedLookupResult,
   type StudentVerificationRecord,
   type VerificationAuditEntry,
 } from "@/features/verification/verificationService";
@@ -64,61 +75,64 @@ const STATUS_CONFIG: Record<
 > = {
   unverified: {
     label: "Unverified",
-    colorClass: "bg-secondary/60 text-foreground border-border",
+    colorClass: "bg-secondary/50 text-foreground border-border",
     icon: HelpCircle,
     description:
-      "Enter your official ASTU full name to check enrollment records automatically, or upload your ASTU Student ID card.",
+      "Select one of the two independent methods below to verify your ASTU student enrollment.",
   },
   pending_automated: {
-    label: "Pending Automated Verification",
+    label: "Checking ASTU Records",
     colorClass: "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30",
     icon: Loader2,
-    description: "Checking ASTU enrollment records via secure name lookup...",
+    description: "Checking ASTU enrollment records automatically…",
   },
   automatically_verified: {
     label: "Automatically Verified",
     colorClass: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
     icon: ShieldCheck,
     description:
-      "Your official full name matched ASTU enrollment records. Your academic information is populated and verified.",
+      "Your ASTU enrollment matched automatically. Your academic profile and student access are verified.",
   },
   additional_identification_required: {
-    label: "Additional Identification Required",
+    label: "Action Needed · Switch or Retry",
     colorClass: "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/35",
     icon: FileUp,
     description:
-      "Automated lookup could not confirm a unique match (common names, new intake, or portal unreachable). Please upload your ASTU Student ID card below.",
+      "Automated lookup did not return a unique match. Refine your academic details and retry, or upload your ASTU Student ID card directly.",
   },
   pending_admin_review: {
     label: "Pending Administrator Review",
     colorClass: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30",
     icon: Clock,
     description:
-      "Your credentials and ASTU Student ID card are securely stored and queued for administrator verification.",
+      "Your ASTU Student ID card has been submitted and is waiting for administrator confirmation.",
   },
   verified: {
     label: "Verified ASTU Student",
     colorClass: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/40",
     icon: UserCheck,
     description:
-      "Your ASTU enrollment is verified. All student community portals and campus features are active.",
+      "Your ASTU enrollment is verified. All student portals and campus community features are active.",
   },
   rejected: {
     label: "Verification Rejected",
     colorClass: "bg-destructive/15 text-destructive dark:text-red-400 border-destructive/40",
     icon: XCircle,
     description:
-      "Your previous submission could not be verified. Review the feedback below and resubmit with clearer details or ID photo.",
+      "Your previous submission could not be verified. Review the feedback below and retry or upload a clearer ID card.",
   },
 };
 
 export function StudentVerificationPage() {
   const { user, profile, roles, refreshProfile } = useAuth();
   const effectiveUserId = user?.id ?? "preview-student";
-  const isAdmin = roles.includes("admin");
-  const isAdminOrAmir = roles.includes("admin") || roles.includes("amir") || !isSupabaseConfigured;
+  const isAdmin = roles.includes("admin") || roles.includes("super_admin");
+  const isAdminOrAmir = isAdmin || roles.includes("amir") || !isSupabaseConfigured;
 
   const [loading, setLoading] = useState(true);
+  const [activeMethod, setActiveMethod] = useState<ActiveVerificationMethodOption>("automated_lookup");
+  const hasInitializedMethod = useRef(false);
+
   const [runningAuto, setRunningAuto] = useState(false);
   const [submittingId, setSubmittingId] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
@@ -126,27 +140,43 @@ export function StudentVerificationPage() {
   const [record, setRecord] = useState<StudentVerificationRecord | null>(null);
   const [auditLogs, setAuditLogs] = useState<VerificationAuditEntry[]>([]);
   const [signedIdPreviewUrl, setSignedIdPreviewUrl] = useState<string | null>(null);
+  const [autoOutcome, setAutoOutcome] = useState<{
+    kind: AutomatedLookupResult["outcomeKind"];
+    message: string;
+  } | null>(null);
 
   const [fullName, setFullName] = useState(profile?.full_name ?? "");
   const [studentId, setStudentId] = useState(profile?.student_id ?? "");
-  const [department, setDepartment] = useState(profile?.department ?? "");
   const [batchYear, setBatchYear] = useState(profile?.batch_year ?? "");
+  const [semester, setSemester] = useState(profile?.semester ?? "");
+  const [academicSchool, setAcademicSchool] = useState(profile?.academic_school ?? "");
+  const [department, setDepartment] = useState(profile?.department ?? "");
   const [idCardStoragePath, setIdCardStoragePath] = useState(profile?.id_card_url ?? "");
   const [ocrTextInput, setOcrTextInput] = useState("");
   const [extractedMeta, setExtractedMeta] = useState<StudentVerificationRecord["ocr_extracted"]>(null);
 
-  const syncFormFromRecord = useCallback(
-    (rec: StudentVerificationRecord | null) => {
-      if (!rec) return;
-      if (rec.full_name) setFullName(rec.full_name);
-      if (rec.student_id) setStudentId(rec.student_id);
-      if (rec.department) setDepartment(rec.department);
-      if (rec.batch_year) setBatchYear(rec.batch_year);
-      if (rec.id_card_url) setIdCardStoragePath(rec.id_card_url);
-      if (rec.ocr_extracted) setExtractedMeta(rec.ocr_extracted);
-    },
-    []
-  );
+  const syncFormFromRecord = useCallback((rec: StudentVerificationRecord | null) => {
+    if (!rec) return;
+    if (rec.full_name) setFullName(rec.full_name);
+    if (rec.student_id) setStudentId(rec.student_id);
+    if (rec.batch_year) setBatchYear(rec.batch_year);
+    if (rec.semester) setSemester(rec.semester);
+    if (rec.academic_school) setAcademicSchool(rec.academic_school);
+    if (rec.department) setDepartment(rec.department);
+    if (rec.id_card_url) setIdCardStoragePath(rec.id_card_url);
+    if (rec.ocr_extracted) setExtractedMeta(rec.ocr_extracted);
+
+    if (!hasInitializedMethod.current) {
+      hasInitializedMethod.current = true;
+      if (
+        rec.verification_method === "combined_id_card" ||
+        rec.status === "pending_admin_review" ||
+        rec.status === "rejected"
+      ) {
+        setActiveMethod("id_card_upload");
+      }
+    }
+  }, []);
 
   const loadVerification = useCallback(async () => {
     setLoading(true);
@@ -175,40 +205,46 @@ export function StudentVerificationPage() {
     void loadVerification();
   }, [loadVerification]);
 
+  const showSchoolSelect = requiresSchoolSelection(batchYear, semester);
+  const schoolOptions = getAcademicSchoolOptions(batchYear, semester);
+  const departmentOptions = getDepartmentsForAcademicSelection(batchYear, semester, academicSchool);
+
+  const handleBatchYearChange = (nextYear: string) => {
+    setBatchYear(nextYear);
+    if (!requiresSchoolSelection(nextYear, semester)) {
+      setAcademicSchool("");
+    }
+  };
+
+  const handleSemesterChange = (nextSemester: string) => {
+    setSemester(nextSemester);
+    if (!requiresSchoolSelection(batchYear, nextSemester)) {
+      setAcademicSchool("");
+    }
+  };
+
+  const handleAcademicSchoolChange = (nextSchool: string) => {
+    setAcademicSchool(nextSchool);
+    const allowedDepts = getDepartmentsForAcademicSelection(batchYear, semester, nextSchool);
+    if (department && !allowedDepts.includes(department)) {
+      setDepartment("");
+    }
+  };
+
   const handleAutomatedLookup = async (e: FormEvent) => {
     e.preventDefault();
     if (!fullName.trim()) {
       toast.error("Enter your official full name as listed by ASTU.");
       return;
     }
+    if (showSchoolSelect && !academicSchool) {
+      toast.error("Select your 2nd year, 1st semester Engineering School first.");
+      return;
+    }
 
+    setAutoOutcome(null);
     setRunningAuto(true);
-    setRecord((prev) =>
-      prev
-        ? { ...prev, status: "pending_automated" }
-        : {
-            id: "pending",
-            user_id: effectiveUserId,
-            status: "pending_automated",
-            full_name: fullName.trim(),
-            student_id: studentId || null,
-            department: department || null,
-            batch_year: batchYear || null,
-            id_card_url: idCardStoragePath || null,
-            verification_method: "name_lookup",
-            admission_year: null,
-            enrollment_status: null,
-            portal_photo_url: null,
-            matched_record: null,
-            ocr_extracted: null,
-            rejection_reason: null,
-            admin_notes: null,
-            attempt_count: 1,
-            verified_at: null,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          }
-    );
+    const previousRecord = record;
 
     try {
       const result = await runAutomatedPortalLookup({
@@ -216,24 +252,31 @@ export function StudentVerificationPage() {
         fullName,
         department: department || null,
         batchYear: batchYear || null,
+        semester: semester || null,
+        academicSchool: showSchoolSelect ? academicSchool || null : null,
         studentId: studentId || null,
       });
 
       if (result.record) {
         setRecord(result.record);
         syncFormFromRecord(result.record);
+      } else if (previousRecord) {
+        setRecord({ ...previousRecord, status: result.status });
       }
       setAuditLogs(result.auditLogs);
 
       if (result.status === "automatically_verified") {
+        setAutoOutcome({ kind: "unique_match", message: result.message });
         toast.success(result.message);
         await refreshProfile().catch(() => {});
       } else {
+        setAutoOutcome({ kind: result.outcomeKind, message: result.message });
         toast.info(result.message);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Automated lookup failed");
-      await loadVerification();
+      const msg = err instanceof Error ? err.message : "Automated enrollment check failed.";
+      setAutoOutcome({ kind: "unavailable", message: msg });
+      toast.error(msg);
     } finally {
       setRunningAuto(false);
     }
@@ -253,8 +296,10 @@ export function StudentVerificationPage() {
         setExtractedMeta(ocr);
         if (ocr.rawText) setOcrTextInput(ocr.rawText);
         if (!studentId && ocr.studentId) setStudentId(ocr.studentId);
-        if (!department && ocr.department) setDepartment(ocr.department);
-        toast.success("ID card uploaded securely and scanned for ASTU details.");
+        if (!department && ocr.department && (!showSchoolSelect || departmentOptions.includes(ocr.department))) {
+          setDepartment(ocr.department);
+        }
+        toast.success("ID card uploaded and scanned for ASTU details.");
       } else {
         toast.success("ID card uploaded to private storage.");
       }
@@ -276,11 +321,13 @@ export function StudentVerificationPage() {
       rawText: ocrTextInput.trim(),
     });
     if (!studentId && parsed.studentId) setStudentId(parsed.studentId);
-    if (!department && parsed.department) setDepartment(parsed.department);
+    if (!department && parsed.department && (!showSchoolSelect || departmentOptions.includes(parsed.department))) {
+      setDepartment(parsed.department);
+    }
     toast.success(
       parsed.studentId
         ? `Extracted ${parsed.studentId}${parsed.department ? ` · ${parsed.department}` : ""}`
-        : "Scanned text saved for consistency review."
+        : "Scanned text saved for administrator consistency review."
     );
   };
 
@@ -288,6 +335,10 @@ export function StudentVerificationPage() {
     e.preventDefault();
     if (!fullName.trim()) {
       toast.error("Please enter your official full name.");
+      return;
+    }
+    if (showSchoolSelect && !academicSchool) {
+      toast.error("Select your 2nd year, 1st semester Engineering School first.");
       return;
     }
 
@@ -310,12 +361,14 @@ export function StudentVerificationPage() {
         studentId: parsedId.normalized,
         department: department || null,
         batchYear: batchYear || null,
+        semester: semester || null,
+        academicSchool: showSchoolSelect ? academicSchool || null : null,
         idCardStoragePath,
         ocrExtracted: extractedMeta,
       });
       setRecord(updated);
       setAuditLogs(logs);
-      toast.success("Student ID card submitted for ASTU Jemea administrator review.");
+      toast.success("Student ID card submitted for administrator review.");
       await refreshProfile().catch(() => {});
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not submit ID card verification");
@@ -325,9 +378,11 @@ export function StudentVerificationPage() {
   };
 
   const currentStatus: VerificationStatus = record?.status ?? "unverified";
-  const cfg = STATUS_CONFIG[currentStatus] || STATUS_CONFIG.unverified;
+  const displayStatus: VerificationStatus = runningAuto ? "pending_automated" : currentStatus;
+  const cfg = STATUS_CONFIG[displayStatus] || STATUS_CONFIG.unverified;
   const StatusIcon = cfg.icon;
-  const progress = getVerificationProgress(currentStatus);
+  const workflowSteps = VERIFICATION_STEPS_BY_METHOD[activeMethod];
+  const progress = getVerificationProgress(displayStatus, activeMethod);
   const parsedId = studentId.trim() ? validateAstuStudentId(studentId) : null;
   const consistency = checkConsistency(
     {
@@ -346,24 +401,124 @@ export function StudentVerificationPage() {
 
   const isFullyVerified = progress.isVerified;
 
+  const sharedAcademicFields = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <div className="space-y-1.5 sm:col-span-2">
+        <Label htmlFor="ver-fullname" className="text-xs font-body font-medium">
+          Official Full Name *
+        </Label>
+        <Input
+          id="ver-fullname"
+          value={fullName}
+          onChange={(e) => setFullName(e.target.value)}
+          placeholder="e.g. Yusuf Mohammed Kedir"
+          required
+          className="h-9 text-sm font-body"
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs font-body font-medium">Class Year / Batch</Label>
+        <Select value={batchYear || undefined} onValueChange={handleBatchYearChange}>
+          <SelectTrigger className="h-9 text-xs font-body" aria-label="Class year">
+            <SelectValue placeholder="Choose class year" />
+          </SelectTrigger>
+          <SelectContent>
+            {CLASS_YEARS.map((y) => (
+              <SelectItem key={y} value={y}>
+                {y}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs font-body font-medium">Semester</Label>
+        <Select value={semester || undefined} onValueChange={handleSemesterChange}>
+          <SelectTrigger className="h-9 text-xs font-body" aria-label="Semester">
+            <SelectValue placeholder="Choose semester" />
+          </SelectTrigger>
+          <SelectContent>
+            {SEMESTERS.map((sem) => (
+              <SelectItem key={sem} value={sem}>
+                {sem}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {showSchoolSelect && (
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label className="text-xs font-body font-medium text-primary">
+            Academic School (2nd Year, 1st Semester) *
+          </Label>
+          <Select value={academicSchool || undefined} onValueChange={handleAcademicSchoolChange}>
+            <SelectTrigger className="h-9 text-xs font-body" aria-label="Academic school">
+              <SelectValue placeholder="Select your Engineering School before choosing a department" />
+            </SelectTrigger>
+            <SelectContent>
+              {schoolOptions.map((school) => (
+                <SelectItem key={school} value={school}>
+                  {school}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      <div className="space-y-1.5 sm:col-span-2">
+        <Label className="text-xs font-body font-medium">
+          Academic Department / Program
+        </Label>
+        <Select
+          value={department || undefined}
+          onValueChange={setDepartment}
+          disabled={showSchoolSelect && !academicSchool}
+        >
+          <SelectTrigger className="h-9 text-xs font-body" aria-label="Department">
+            <SelectValue
+              placeholder={
+                showSchoolSelect && !academicSchool
+                  ? "Select your Academic School first"
+                  : "Choose department"
+              }
+            />
+          </SelectTrigger>
+          <SelectContent>
+            {departmentOptions.map((d) => (
+              <SelectItem key={d} value={d}>
+                {d}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+  );
+
   const studentContent = (
-    <div className="space-y-6">
-      {/* Status Banner + Progress Tracker */}
-      <section className={cn("rounded-xl border p-5 sm:p-6 space-y-5", cfg.colorClass)}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <div className="h-11 w-11 rounded-xl bg-background/85 flex items-center justify-center shrink-0 border border-border/50">
-              <StatusIcon className={cn("h-5 w-5", currentStatus === "pending_automated" && "animate-spin")} />
+    <div className="space-y-4">
+      {/* Compact Status + Progress Card */}
+      <section className={cn("rounded-xl border p-4 space-y-3", cfg.colorClass)}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-9 w-9 rounded-lg bg-background/85 flex items-center justify-center shrink-0 border border-border/50">
+              <StatusIcon className={cn("h-4 w-4", runningAuto && "animate-spin")} />
             </div>
-            <div>
-              <p className="text-xs font-body opacity-80">
-                Verification Status · Attempt #{Math.max(1, record?.attempt_count ?? 1)}
+            <div className="min-w-0">
+              <p className="text-[11px] font-body opacity-80">
+                Status · Attempt #{Math.max(1, record?.attempt_count ?? 1)}
               </p>
-              <h2 className="font-display text-xl font-bold">{cfg.label}</h2>
+              <h2 className="font-display text-base sm:text-lg font-bold leading-tight truncate">
+                {cfg.label}
+              </h2>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-body font-medium tabular-nums">
+          <div className="flex items-center gap-2 text-xs font-body font-semibold tabular-nums shrink-0">
             <span>{progress.percent}% complete</span>
             {record?.verified_at && (
               <>
@@ -374,20 +529,24 @@ export function StudentVerificationPage() {
           </div>
         </div>
 
-        <p className="font-body text-sm leading-relaxed">{cfg.description}</p>
+        <p className="font-body text-xs leading-relaxed opacity-90">{cfg.description}</p>
 
-        {/* 4-step workflow progress bar */}
-        <div className="space-y-2.5 pt-1">
-          <Progress value={progress.percent} className="h-2 bg-background/60" />
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-body">
-            {VERIFICATION_WORKFLOW_STEPS.map((step, idx) => {
-              const done = idx < progress.stepIndex || (progress.isVerified && idx <= 3);
+        <div className="space-y-2">
+          <Progress value={progress.percent} className="h-1.5 bg-background/60" />
+          <div
+            className={cn(
+              "grid gap-2 text-[11px] font-body",
+              workflowSteps.length === 3 ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"
+            )}
+          >
+            {workflowSteps.map((step, idx) => {
+              const done = idx < progress.stepIndex || (progress.isVerified && idx < workflowSteps.length);
               const active = idx === progress.stepIndex && !progress.isVerified;
               return (
                 <div
                   key={step.id}
                   className={cn(
-                    "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 bg-background/55 border border-border/40",
+                    "flex items-center gap-1.5 rounded-md px-2 py-1 bg-background/55 border border-border/40",
                     done && "font-semibold",
                     active && "ring-1 ring-current"
                   )}
@@ -395,7 +554,7 @@ export function StudentVerificationPage() {
                   {done ? (
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   ) : (
-                    <span className="h-4 w-4 rounded-full border border-current text-[10px] flex items-center justify-center shrink-0 tabular-nums">
+                    <span className="h-3.5 w-3.5 rounded-full border border-current text-[9px] flex items-center justify-center shrink-0 tabular-nums">
                       {idx + 1}
                     </span>
                   )}
@@ -406,18 +565,17 @@ export function StudentVerificationPage() {
           </div>
         </div>
 
-        {/* Matched Portal Summary */}
         {record?.matched_record && (
-          <div className="rounded-lg bg-background/75 border border-border p-4 flex flex-col sm:flex-row sm:items-center gap-4 text-xs font-body text-foreground">
+          <div className="rounded-lg bg-background/80 border border-border p-3 flex flex-col sm:flex-row sm:items-center gap-3 text-xs font-body text-foreground">
             {record.portal_photo_url && (
               <img
                 src={record.portal_photo_url}
                 alt={`Official photo for ${record.matched_record.officialFullName}`}
                 referrerPolicy="no-referrer"
-                className="h-14 w-14 rounded-lg object-cover border border-border shrink-0"
+                className="h-12 w-12 rounded-md object-cover border border-border shrink-0"
               />
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 flex-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1 flex-1">
               <div>
                 <span className="text-muted-foreground">Official Name: </span>
                 <span className="font-semibold">{record.matched_record.officialFullName}</span>
@@ -439,9 +597,9 @@ export function StudentVerificationPage() {
         )}
 
         {(record?.rejection_reason || record?.admin_notes) && (
-          <div className="rounded-lg bg-background/85 border border-border p-3.5 text-xs font-body text-foreground space-y-1">
+          <div className="rounded-lg bg-background/85 border border-border p-3 text-xs font-body text-foreground space-y-0.5">
             <p className="font-semibold flex items-center gap-1.5">
-              <ShieldAlert className="h-4 w-4 text-amber-600" />
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
               Reviewer Feedback
             </p>
             <p>{record.rejection_reason || record.admin_notes}</p>
@@ -449,84 +607,144 @@ export function StudentVerificationPage() {
         )}
       </section>
 
-      {/* Approach 1: Smart Name Matching */}
-      <section className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-body text-primary font-semibold">Approach 1 · Primary Method</p>
-            <h3 className="font-display text-lg font-bold">Smart Name Matching via ASTU Portal Lookup</h3>
+      {/* Two Independent Verification Method Options */}
+      <div
+        role="tablist"
+        aria-label="Choose verification method"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMethod === "automated_lookup"}
+          onClick={() => setActiveMethod("automated_lookup")}
+          className={cn(
+            "text-left rounded-xl border p-3.5 transition-all flex items-start gap-3",
+            activeMethod === "automated_lookup"
+              ? "border-primary bg-primary/5 ring-1 ring-primary/40"
+              : "border-border bg-card hover:bg-secondary/40"
+          )}
+        >
+          <div
+            className={cn(
+              "h-9 w-9 rounded-lg flex items-center justify-center shrink-0 border",
+              activeMethod === "automated_lookup"
+                ? "bg-primary text-primary-foreground border-primary"
+                : "bg-secondary/60 text-muted-foreground border-border"
+            )}
+          >
+            <SearchCheck className="h-4 w-4" />
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-body text-muted-foreground">
-            <LockKeyhole className="h-3.5 w-3.5 shrink-0" />
-            <span>No portal password ever requested</span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-body font-semibold text-primary">
+              Option 1 · Instant Check
+            </p>
+            <h3 className="font-display text-sm font-bold leading-snug">
+              Automatic Enrollment Verification
+            </h3>
+            <p className="font-body text-xs text-muted-foreground mt-0.5">
+              Verify via ASTU record lookup using full name and academic info.
+            </p>
           </div>
-        </div>
+        </button>
 
-        <p className="font-body text-xs text-muted-foreground leading-relaxed">
-          Enter your official full name as registered with ASTU. Our secure backend function checks{" "}
-          <span className="font-medium text-foreground">portal.astu.edu.et</span> (where authorized) to match your department, admission year, and enrollment status. Providing your department helps disambiguate matching names.
-        </p>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMethod === "id_card_upload"}
+          onClick={() => setActiveMethod("id_card_upload")}
+          className={cn(
+            "text-left rounded-xl border p-3.5 transition-all flex items-start gap-3",
+            activeMethod === "id_card_upload"
+              ? "border-primary bg-primary/5 ring-1 ring-primary/40"
+              : "border-border bg-card hover:bg-secondary/40"
+          )}
+        >
+          <div
+            className={cn(
+              "h-9 w-9 rounded-lg flex items-center justify-center shrink-0 border",
+              activeMethod === "id_card_upload"
+                ? "bg-primary text-primary-foreground border-primary"
+                : "bg-secondary/60 text-muted-foreground border-border"
+            )}
+          >
+            <IdCard className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-body font-semibold text-primary">
+              Option 2 · Document Review
+            </p>
+            <h3 className="font-display text-sm font-bold leading-snug">
+              Student ID Card Upload Verification
+            </h3>
+            <p className="font-body text-xs text-muted-foreground mt-0.5">
+              Submit your ASTU ID number and ID card directly for admin review.
+            </p>
+          </div>
+        </button>
+      </div>
 
-        <form onSubmit={handleAutomatedLookup} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="ver-fullname" className="text-xs font-body">
-                Official Full Name *
-              </Label>
-              <Input
-                id="ver-fullname"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. Yusuf Mohammed Kedir"
-                required
-                className="h-10 text-sm font-body"
-              />
+      {/* Only Render Selected Method Panel */}
+      {activeMethod === "automated_lookup" ? (
+        <section
+          role="tabpanel"
+          aria-label="Automatic Enrollment Verification"
+          className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-bold">
+                Automatic Enrollment Verification
+              </h3>
+              <p className="font-body text-xs text-muted-foreground">
+                No Student ID upload required when your enrollment matches uniquely.
+              </p>
             </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs font-body">Academic Department / Program</Label>
-              <Select value={department || undefined} onValueChange={setDepartment}>
-                <SelectTrigger className="h-10 text-xs font-body" aria-label="Department">
-                  <SelectValue placeholder="Choose department (recommended)" />
-                </SelectTrigger>
-                <SelectContent>
-                  {ASTU_DEPARTMENTS.map((d) => (
-                    <SelectItem key={d} value={d}>
-                      {d}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="flex items-center gap-1.5 text-[11px] font-body text-muted-foreground shrink-0">
+              <LockKeyhole className="h-3.5 w-3.5 shrink-0" />
+              <span>No portal password ever requested</span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-body">Class Year / Batch</Label>
-              <Select value={batchYear || undefined} onValueChange={setBatchYear}>
-                <SelectTrigger className="h-10 text-xs font-body" aria-label="Class year">
-                  <SelectValue placeholder="Choose class year" />
-                </SelectTrigger>
-                <SelectContent>
-                  {CLASS_YEARS.map((y) => (
-                    <SelectItem key={y} value={y}>
-                      {y}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          {autoOutcome && autoOutcome.kind !== "unique_match" && (
+            <div
+              role="status"
+              className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs font-body"
+            >
+              <div className="space-y-0.5">
+                <p className="font-semibold text-amber-800 dark:text-amber-300">
+                  {autoOutcome.kind === "ambiguous"
+                    ? "Multiple matching student records"
+                    : autoOutcome.kind === "unavailable"
+                      ? "Automatic lookup unavailable"
+                      : "No unique match found"}
+                </p>
+                <p className="text-foreground/90">{autoOutcome.message}</p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setActiveMethod("id_card_upload")}
+                className="h-8 text-xs shrink-0"
+              >
+                Switch to Student ID Card Upload
+              </Button>
             </div>
+          )}
 
-            <div className="flex items-end">
+          <form onSubmit={handleAutomatedLookup} className="space-y-4">
+            {sharedAcademicFields}
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
               <Button
                 type="submit"
                 disabled={runningAuto || isFullyVerified}
-                variant={progress.needsAdditionalId ? "outline" : "default"}
-                className="w-full h-10 text-xs sm:text-sm font-body font-semibold gap-2"
+                className="flex-1 h-10 text-xs sm:text-sm font-body font-semibold gap-2"
               >
                 {runningAuto ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Matching ASTU Portal…
+                    <Loader2 className="h-4 w-4 animate-spin" /> Checking Enrollment…
                   </>
                 ) : isFullyVerified ? (
                   <>
@@ -534,193 +752,217 @@ export function StudentVerificationPage() {
                   </>
                 ) : (
                   <>
-                    <SearchCheck className="h-4 w-4" /> Run Automated Name Lookup
+                    <SearchCheck className="h-4 w-4" /> Verify Enrollment Automatically
                   </>
                 )}
               </Button>
-            </div>
-          </div>
-        </form>
-      </section>
-
-      {/* Approach 2: Combined Name Lookup + Physical ID Card Verification */}
-      <section
-        className={cn(
-          "rounded-xl border bg-card p-5 sm:p-6 space-y-4 transition-colors",
-          progress.needsAdditionalId ? "border-amber-500/60" : "border-border"
-        )}
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-body text-primary font-semibold">Approach 2 · Additional Identity Verification</p>
-            <h3 className="font-display text-lg font-bold">Student ID Card Upload &amp; Administrator Review</h3>
-          </div>
-          {progress.isRejected && (
-            <span className="text-xs font-body font-semibold text-destructive dark:text-red-400 flex items-center gap-1">
-              <RefreshCw className="h-3.5 w-3.5" /> Resubmission Ready
-            </span>
-          )}
-        </div>
-
-        <p className="font-body text-xs text-muted-foreground leading-relaxed">
-          If automated lookup found duplicate names, could not confirm your record, or you are resubmitting after feedback, provide your ASTU Student ID number and upload your ID card photo or PDF for administrator review.
-        </p>
-
-        <form onSubmit={handleSubmitIdVerification} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="ver-studentid" className="text-xs font-body">
-                ASTU Student ID Number *
-              </Label>
-              <Input
-                id="ver-studentid"
-                value={studentId}
-                onChange={(e) => setStudentId(e.target.value)}
-                placeholder="UGR/25412/14"
-                className="h-10 text-sm font-body uppercase tabular-nums"
-              />
-              {parsedId && (
-                <p
-                  className={cn(
-                    "text-[11px] font-body",
-                    parsedId.valid ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
-                  )}
+              {!isFullyVerified && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setActiveMethod("id_card_upload")}
+                  className="h-10 text-xs font-body"
                 >
-                  {parsedId.valid
-                    ? `Format valid · Admission cohort ${parsedId.admissionYearLabel}`
-                    : parsedId.error}
-                </p>
+                  Use ID Card Upload instead
+                </Button>
               )}
             </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="ver-idfile" className="text-xs font-body">
-                Physical ASTU Student ID Card (Photo or PDF) *
-              </Label>
-              <Input
-                id="ver-idfile"
-                type="file"
-                accept="image/*,.pdf"
-                onChange={handleFileUpload}
-                disabled={uploadingFile}
-                aria-label="Upload Student ID Card"
-                className="h-10 text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-primary-foreground"
-              />
-              {uploadingFile && (
-                <p className="text-[11px] font-body text-muted-foreground">Uploading securely to private storage…</p>
-              )}
-              {idCardStoragePath && !uploadingFile && (
-                <div className="flex items-center gap-3 text-[11px] font-body text-emerald-600 dark:text-emerald-400">
-                  <span className="flex items-center gap-1">
-                    <FileCheck className="h-3.5 w-3.5" /> Stored in private bucket
-                  </span>
-                  {signedIdPreviewUrl && (
-                    <a
-                      href={signedIdPreviewUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 underline text-primary"
-                    >
-                      Preview <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-              )}
+          </form>
+        </section>
+      ) : (
+        <section
+          role="tabpanel"
+          aria-label="Student ID Card Upload Verification"
+          className={cn(
+            "rounded-xl border bg-card p-4 sm:p-5 space-y-4 transition-colors",
+            progress.isRejected ? "border-amber-500/60" : "border-border"
+          )}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-bold">
+                Student ID Card Upload Verification
+              </h3>
+              <p className="font-body text-xs text-muted-foreground">
+                Standalone verification — no automatic portal lookup required first.
+              </p>
             </div>
+            {progress.isRejected && (
+              <span className="text-xs font-body font-semibold text-destructive dark:text-red-400 flex items-center gap-1 shrink-0">
+                <RefreshCw className="h-3.5 w-3.5" /> Resubmission Ready
+              </span>
+            )}
           </div>
 
-          {/* Optional OCR / Printed ID Text Cross-Check */}
-          <div className="rounded-lg border border-border bg-secondary/30 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="ver-ocr-text" className="text-xs font-body font-medium flex items-center gap-1.5">
-                <ScanText className="h-3.5 w-3.5 text-primary" />
-                Optional ID Card Text Cross-Check (OCR / Card Text)
-              </Label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleParseOcrText}
-                className="h-7 text-[11px] px-2.5"
-              >
-                Extract &amp; Compare
-              </Button>
-            </div>
-            <Textarea
-              id="ver-ocr-text"
-              value={ocrTextInput}
-              onChange={(e) => setOcrTextInput(e.target.value)}
-              rows={2}
-              placeholder="Paste text printed on your ID card (e.g. UGR/25412/14 Software Engineering) or let image upload auto-scan where supported."
-              className="text-xs font-body resize-none"
-            />
-            {(extractedMeta?.studentId || extractedMeta?.department) && (
-              <div className="text-[11px] font-body space-y-1">
-                <p className="text-muted-foreground">
-                  Extracted: {extractedMeta.studentId || "No ID detected"} ·{" "}
-                  {extractedMeta.department || "No department detected"}
-                </p>
-                {consistency.mismatches.map((msg) => (
-                  <p key={msg} className="text-amber-600 dark:text-amber-400">
-                    {msg}
+          <form onSubmit={handleSubmitIdVerification} className="space-y-4">
+            {sharedAcademicFields}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1 border-t border-border/70">
+              <div className="space-y-1.5">
+                <Label htmlFor="ver-studentid" className="text-xs font-body font-medium">
+                  ASTU Student ID Number *
+                </Label>
+                <Input
+                  id="ver-studentid"
+                  value={studentId}
+                  onChange={(e) => setStudentId(e.target.value)}
+                  placeholder="UGR/25412/14"
+                  className="h-9 text-sm font-body uppercase tabular-nums"
+                />
+                {parsedId && (
+                  <p
+                    className={cn(
+                      "text-[11px] font-body",
+                      parsedId.valid
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-amber-600 dark:text-amber-400"
+                    )}
+                  >
+                    {parsedId.valid
+                      ? `Format valid · ${parsedId.admissionYearLabel}`
+                      : parsedId.error}
                   </p>
-                ))}
+                )}
               </div>
-            )}
-          </div>
 
-          <Button
-            type="submit"
-            disabled={submittingId || uploadingFile}
-            className="w-full h-11 text-sm font-body font-semibold"
-          >
-            {submittingId ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Submitting ID Verification…
-              </>
-            ) : progress.isRejected || currentStatus === "pending_admin_review" ? (
-              "Resubmit ID Card for Administrator Review"
-            ) : (
-              "Submit ID Card for Administrator Review"
-            )}
-          </Button>
-        </form>
-      </section>
+              <div className="space-y-1.5">
+                <Label htmlFor="ver-idfile" className="text-xs font-body font-medium">
+                  Physical ASTU Student ID Card (Photo or PDF) *
+                </Label>
+                <Input
+                  id="ver-idfile"
+                  type="file"
+                  accept="image/*,.pdf"
+                  onChange={handleFileUpload}
+                  disabled={uploadingFile}
+                  aria-label="Upload Student ID Card"
+                  className="h-9 text-xs file:mr-2.5 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-primary-foreground"
+                />
+                {uploadingFile && (
+                  <p className="text-[11px] font-body text-muted-foreground">Uploading securely…</p>
+                )}
+                {idCardStoragePath && !uploadingFile && (
+                  <div className="flex items-center gap-3 text-[11px] font-body text-emerald-600 dark:text-emerald-400">
+                    <span className="flex items-center gap-1">
+                      <FileCheck className="h-3.5 w-3.5" /> ID attached
+                    </span>
+                    {signedIdPreviewUrl && (
+                      <a
+                        href={signedIdPreviewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 underline text-primary"
+                      >
+                        Preview <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
 
-      {/* Verification History & Audit Timeline */}
-      <section className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="font-display text-base font-bold flex items-center gap-2">
+            <details className="rounded-lg border border-border bg-secondary/25 px-3.5 py-2.5">
+              <summary className="cursor-pointer list-none flex items-center justify-between text-xs font-body font-medium select-none">
+                <span className="flex items-center gap-1.5">
+                  <ScanText className="h-3.5 w-3.5 text-primary" />
+                  Optional ID Card Text Cross-Check (OCR / Printed Text)
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+              </summary>
+              <div className="pt-2.5 space-y-2">
+                <div className="flex items-center justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleParseOcrText}
+                    className="h-7 text-[11px] px-2.5"
+                  >
+                    Extract &amp; Compare
+                  </Button>
+                </div>
+                <Textarea
+                  id="ver-ocr-text"
+                  value={ocrTextInput}
+                  onChange={(e) => setOcrTextInput(e.target.value)}
+                  rows={2}
+                  placeholder="Optional: paste printed text from your ID card (e.g. UGR/25412/14 Computer Science & Engineering)."
+                  className="text-xs font-body resize-none"
+                />
+                {(extractedMeta?.studentId || extractedMeta?.department) && (
+                  <div className="text-[11px] font-body space-y-1">
+                    <p className="text-muted-foreground">
+                      Extracted: {extractedMeta.studentId || "No ID detected"} ·{" "}
+                      {extractedMeta.department || "No department detected"}
+                    </p>
+                    {consistency.mismatches.map((msg) => (
+                      <p key={msg} className="text-amber-600 dark:text-amber-400">
+                        {msg}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </details>
+
+            <Button
+              type="submit"
+              disabled={submittingId || uploadingFile}
+              className="w-full h-10 text-xs sm:text-sm font-body font-semibold"
+            >
+              {submittingId ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Submitting ID Card…
+                </>
+              ) : progress.isRejected || currentStatus === "pending_admin_review" ? (
+                "Resubmit ID Card for Administrator Review"
+              ) : (
+                "Submit ID Card for Administrator Review"
+              )}
+            </Button>
+          </form>
+        </section>
+      )}
+
+      {/* Compact Collapsible Verification History */}
+      <details className="rounded-xl border border-border bg-card px-4 py-3">
+        <summary className="cursor-pointer list-none flex items-center justify-between text-sm font-display font-bold select-none">
+          <span className="flex items-center gap-2">
             <History className="h-4 w-4 text-primary" /> Verification History &amp; Audit Log
-          </h3>
-          <span className="text-xs font-body text-muted-foreground tabular-nums">
+          </span>
+          <span className="text-xs font-body font-normal text-muted-foreground tabular-nums">
             {auditLogs.length} {auditLogs.length === 1 ? "event" : "events"}
           </span>
-        </div>
-
-        {auditLogs.length === 0 ? (
-          <p className="text-xs font-body text-muted-foreground py-2">
-            No verification events recorded yet. Status changes and reviewer actions will appear here.
-          </p>
-        ) : (
-          <div className="divide-y divide-border">
-            {auditLogs.map((entry) => (
-              <div key={entry.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs font-body">
-                <div className="space-y-0.5">
-                  <p className="font-medium text-foreground">
-                    {(entry.previous_status || "initial").replace(/_/g, " ")} →{" "}
-                    <span className="text-primary font-semibold">{entry.new_status.replace(/_/g, " ")}</span>
-                  </p>
-                  {entry.notes && <p className="text-muted-foreground">{entry.notes}</p>}
+        </summary>
+        <div className="pt-3 mt-2.5 border-t border-border">
+          {auditLogs.length === 0 ? (
+            <p className="text-xs font-body text-muted-foreground">
+              No verification events recorded yet. Status changes and reviewer actions will appear here.
+            </p>
+          ) : (
+            <div className="divide-y divide-border">
+              {auditLogs.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs font-body"
+                >
+                  <div className="space-y-0.5">
+                    <p className="font-medium text-foreground">
+                      {(entry.previous_status || "initial").replace(/_/g, " ")} →{" "}
+                      <span className="text-primary font-semibold">{entry.new_status.replace(/_/g, " ")}</span>
+                    </p>
+                    {entry.notes && <p className="text-muted-foreground">{entry.notes}</p>}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
+                    {new Date(entry.created_at).toLocaleString()}
+                  </span>
                 </div>
-                <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
-                  {new Date(entry.created_at).toLocaleString()}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </div>
+      </details>
     </div>
   );
 
@@ -728,37 +970,37 @@ export function StudentVerificationPage() {
     <AppLayout>
       <SEO
         title="Student Verification — ASTU Muslim Jemea"
-        description="Verify your enrollment as an ASTU student using smart portal name matching or ASTU Student ID card review."
+        description="Verify your enrollment as an ASTU student using automatic enrollment check or ASTU Student ID card review."
         path="/verification"
       />
 
-      <div className="max-w-4xl mx-auto px-4 py-6 sm:py-8 space-y-6">
-        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div className="space-y-1">
+      <div className="max-w-3xl mx-auto px-4 py-5 sm:py-6 space-y-4">
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+          <div className="space-y-0.5">
             <p className="text-xs font-body font-semibold text-primary">
-              ASTU Student Identity · Two-Layer Verification
+              ASTU Student Identity
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
               Enrollment &amp; ID Verification
             </h1>
-            <p className="font-body text-sm text-muted-foreground max-w-2xl">
-              Confirm your enrollment via ASTU portal name matching or physical Student ID card review without sharing university passwords.
+            <p className="font-body text-xs sm:text-sm text-muted-foreground">
+              Verify automatically with your ASTU details or submit your Student ID card directly.
             </p>
           </div>
           {isAdmin && (
-            <Button asChild variant="outline" size="sm" className="h-9 text-xs shrink-0">
+            <Button asChild variant="outline" size="sm" className="h-8 text-xs shrink-0">
               <Link to="/admin">Open Full Admin Console</Link>
             </Button>
           )}
         </header>
 
         {loading ? (
-          <div className="flex justify-center py-20" aria-busy="true">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <div className="flex justify-center py-16" aria-busy="true">
+            <Loader2 className="h-7 w-7 animate-spin text-primary" />
           </div>
         ) : isAdminOrAmir ? (
           <Tabs defaultValue="my-verification" className="w-full">
-            <TabsList className="grid w-full sm:w-auto sm:inline-grid grid-cols-2 mb-4">
+            <TabsList className="grid w-full sm:w-auto sm:inline-grid grid-cols-2 mb-3">
               <TabsTrigger value="my-verification" className="text-xs font-body">
                 My Verification
               </TabsTrigger>

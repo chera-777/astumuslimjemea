@@ -42,7 +42,6 @@ import {
   Lock,
   Megaphone,
   Plus,
-  Shield,
   ShieldCheck,
   Star,
   Users,
@@ -75,11 +74,10 @@ import { cn } from "@/lib/utils";
 
 const SECTOR_ICON_MAP: Record<string, LucideIcon> = {
   main: Star,
+  qiraat: BookOpen,
   academic: GraduationCap,
-  crowd: Shield,
   financial: DollarSign,
   social: Users,
-  qiraat: BookOpen,
 };
 
 interface PortalAnnouncement {
@@ -98,11 +96,12 @@ const INITIAL_ANNOUNCEMENTS: PortalAnnouncement[] = [
 ];
 
 export default function AmirsPortal() {
-  const { user, profile, roles, memberships, rbac } = useAuth();
+  const { user, profile, roles, memberships, rbac, isSuperAdmin } = useAuth();
   const displayName = profile?.full_name?.split(" ")[0] || "Amir";
   const uniId = profile?.university_id || "astu";
 
   const hasGeneralAccess = isGeneralAmirUser(rbac);
+  const canReturnToDirectory = isSuperAdmin || roles.includes("admin");
 
   const [division, setDivision] = useState<GenderDivision>(
     profile?.gender?.toLowerCase() === "female" ? "sisters" : "brothers"
@@ -327,6 +326,18 @@ export default function AmirsPortal() {
           ]}
           actions={
             <>
+              {canReturnToDirectory && (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="secondary"
+                  className="h-9 text-xs bg-white/15 hover:bg-white/25 text-white border border-white/20 whitespace-nowrap"
+                >
+                  <Link to="/admin?tab=directory" className="gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5" /> Portal Directory
+                  </Link>
+                </Button>
+              )}
               <Button
                 asChild
                 size="sm"
@@ -379,7 +390,7 @@ export default function AmirsPortal() {
                   All Amir Sector Workspaces
                 </h2>
                 <p className="font-body text-xs text-muted-foreground">
-                  Parallel Brothers &amp; Sisters leadership across 5–6+ specialized sectors.
+                  Parallel Brothers &amp; Sisters leadership across 5 specialized sectors.
                 </p>
               </div>
 
@@ -485,7 +496,7 @@ export default function AmirsPortal() {
             <PortalAccountManager
               portalKind="amir_sector"
               title="Amir Sector Leadership & Team Roles"
-              subtitle="5 core sectors (Main, Academic, Crowd, Financial, Social) with General & Deputy Amir positions (10 primary slots, expandable up to 15 Amir leadership accounts)."
+              subtitle="5 core sectors (Main, Qira'at, Academic, Financial, Social) with General & Deputy Amir positions (10 primary slots, expandable up to 15 Amir leadership accounts)."
             />
 
             <Card className="border border-border bg-card">

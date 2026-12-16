@@ -97,5 +97,25 @@ describe("verificationLogic", () => {
     assert.equal(getVerificationProgress("automatically_verified").isVerified, true);
     assert.equal(getVerificationProgress("verified").percent, 100);
     assert.equal(getVerificationProgress("rejected").isRejected, true);
+
+    // Method-specific progress: Option 1 (automated_lookup) completes directly at 100% without ID upload
+    const autoVerified = getVerificationProgress("automatically_verified", "automated_lookup");
+    assert.equal(autoVerified.percent, 100);
+    assert.equal(autoVerified.stepIndex, 2);
+    assert.equal(autoVerified.isVerified, true);
+
+    const autoRetry = getVerificationProgress("additional_identification_required", "automated_lookup");
+    assert.equal(autoRetry.percent, 25);
+    assert.equal(autoRetry.needsAdditionalId, true);
+
+    // Method-specific progress: Option 2 (id_card_upload) starts cleanly and moves to Admin Review (75%) -> 100%
+    const idPending = getVerificationProgress("pending_admin_review", "id_card_upload");
+    assert.equal(idPending.percent, 75);
+    assert.equal(idPending.stepIndex, 2);
+    assert.equal(idPending.isPendingReview, true);
+
+    const idVerified = getVerificationProgress("verified", "id_card_upload");
+    assert.equal(idVerified.percent, 100);
+    assert.equal(idVerified.stepIndex, 3);
   });
 });

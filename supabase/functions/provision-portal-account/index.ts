@@ -68,7 +68,7 @@ serve(async (req) => {
     const [{ data: callerRoleRows }, { data: callerMemberships }, { data: callerProfile }] = await Promise.all([
       adminClient.from("user_roles").select("role").eq("user_id", callerId),
       adminClient.from("unit_memberships").select("*").eq("user_id", callerId).eq("is_active", true),
-      adminClient.from("profiles").select("university_id, is_active").eq("id", callerId).maybeSingle(),
+      adminClient.from("profiles").select("university_id, is_active, is_super_admin").eq("id", callerId).maybeSingle(),
     ]);
 
     if (callerProfile && callerProfile.is_active === false) {
@@ -76,8 +76,9 @@ serve(async (req) => {
     }
 
     const callerRoles = (callerRoleRows ?? []).map((r) => r.role as string);
-    const isAdmin = callerRoles.includes("admin");
-    const isGeneralAmir = (callerMemberships ?? []).some((m) => m.position_role === "general_amir");
+    const isSuperAdmin = Boolean(callerProfile?.is_super_admin);
+    const isAdmin = isSuperAdmin || callerRoles.includes("admin");
+    const isGeneralAmir = isSuperAdmin || (callerMemberships ?? []).some((m) => m.position_role === "general_amir");
     const body = await req.json();
     const action = String(body.action ?? "");
     const universityId = String(body.universityId ?? callerProfile?.university_id ?? "astu");
@@ -486,6 +487,16 @@ serve(async (req) => {
       const nextActive = Boolean(body.isActive);
       if (!targetUserId || targetUserId === callerId) {
         return jsonResponse({ error: "Cannot alter your own active status." }, 400);
+      }
+
+      const { data: targetProfile } = await adminClient
+        .from("profiles")
+        .select("is_super_admin")
+        .eq("id", targetUserId)
+        .maybeSingle();
+
+      if (targetProfile?.is_super_admin && !isSuperAdmin) {
+        return jsonResponse({ error: "Only a Master Super Admin may alter another Master Super Admin account." }, 403);
       }
 
       await adminClient.from("profiles").update({

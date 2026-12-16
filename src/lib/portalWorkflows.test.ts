@@ -20,18 +20,13 @@ test("resolveAmirSector handles brothers and sisters sector routes cleanly", () 
   assert.equal(sistersFinancial.title, "Financial Sector");
   assert.equal(sistersFinancial.headName, "Amirah Maryam");
 
-  const brothersCrowd = resolveAmirSector("crowd");
-  assert.equal(brothersCrowd.division, "brothers");
-  assert.equal(brothersCrowd.headTitle, "Amir");
-  assert.equal(brothersCrowd.title, "Crowd Sector");
+  const sistersQiraat = resolveAmirSector("qiraat-s");
+  assert.equal(sistersQiraat.division, "sisters");
+  assert.equal(sistersQiraat.headTitle, "Amirah");
+  assert.equal(sistersQiraat.title, "Qira'at Sector");
 
-  const sistersCrowd = resolveAmirSector("crowd-s");
-  assert.equal(sistersCrowd.division, "sisters");
-  assert.equal(sistersCrowd.headTitle, "Amirah");
-  assert.equal(sistersCrowd.title, "Crowd Sector");
-
-  assert.equal(listAllAmirSectors("brothers").length, 6);
-  assert.equal(listAllAmirSectors("sisters").length, 6);
+  assert.equal(listAllAmirSectors("brothers").length, 5);
+  assert.equal(listAllAmirSectors("sisters").length, 5);
 });
 
 test("generateFairKhadimSchedule distributes shifts evenly without duplicate daily bookings", () => {

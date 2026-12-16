@@ -47,6 +47,7 @@ import {
   countActiveAmirLeadershipAccounts,
   formatPositionBadge,
   isGeneralAmirUser,
+  isMasterSuperAdmin,
   validateAmirLeadershipQuota,
   validateCommitteeAccountQuota,
   validateLeaderUniqueness,
@@ -58,12 +59,26 @@ import {
   type UnitMembershipRecord,
 } from "@/lib/portalRBAC";
 import {
+  emitPortalRosterSync,
   fetchPortalStaffDirectory,
   fetchPortalUnits,
+  LOCAL_STAFF_CACHE_KEY,
   type PortalUnitRecord,
   type StaffDirectoryMember,
 } from "@/lib/portalDataStore";
+import {
+  readPreviewAccounts,
+  setPreviewAccountActive,
+  upsertPreviewStaffCredential,
+} from "@/lib/previewAuthStore";
 import type { GenderDivision } from "@/lib/portalWorkflows";
+
+export interface PortalProvisionPreset {
+  portalKind: PortalKind;
+  unitSlug: string;
+  division: GenderDivision | "both";
+  requestNonce: number;
+}
 
 interface PortalAccountManagerProps {
   portalKind: PortalKind;
@@ -71,11 +86,10 @@ interface PortalAccountManagerProps {
   fixedDivision?: GenderDivision | "both";
   title?: string;
   subtitle?: string;
+  externalCreatePreset?: PortalProvisionPreset | null;
 }
 
 const ALL_PERMISSION_KEYS = Object.keys(PERMISSION_LABELS) as PermissionKey[];
-
-const LOCAL_STAFF_CACHE_KEY = "astu:local_staff_roster_v1";
 
 function loadLocalRoster(): StaffDirectoryMember[] {
   if (typeof window === "undefined") return [];
@@ -102,8 +116,9 @@ export function PortalAccountManager({
   fixedDivision,
   title = "Controlled Account & Team Management",
   subtitle = "Provision individual credentials, appoint Sector/Committee Leaders & Deputies (1 each per division), and assign flexible team roles.",
+  externalCreatePreset,
 }: PortalAccountManagerProps) {
-  const { user, profile, roles, rbac } = useAuth();
+  const { user, profile, roles, rbac, isSuperAdmin } = useAuth();
   const uniId = profile?.university_id || "astu";
 
   const [units, setUnits] = useState<PortalUnitRecord[]>([]);
@@ -124,6 +139,7 @@ export function PortalAccountManager({
     fullName: string;
     email: string;
     username: string;
+    initialPassword: string;
     gender: GenderDivision;
     department: string;
     batchYear: string;
@@ -137,15 +153,16 @@ export function PortalAccountManager({
     fullName: "",
     email: "",
     username: "",
+    initialPassword: "",
     gender: fixedDivision === "sisters" ? "sisters" : "brothers",
     department: ASTU_DEPARTMENTS[0],
     batchYear: CLASS_YEARS[3],
     portalKind,
     unitSlug: fixedUnitSlug || (portalKind === "committee" ? "election" : "main"),
     division: fixedDivision || "brothers",
-    positionRole: "writer",
+    positionRole: "general_leader",
     customTitle: "",
-    permissions: { ...DEFAULT_ROLE_PERMISSIONS.writer },
+    permissions: { ...DEFAULT_ROLE_PERMISSIONS.general_leader },
   });
 
   // Assign Existing User Modal
@@ -176,7 +193,8 @@ export function PortalAccountManager({
     temporaryPassword: string | null;
   } | null>(null);
 
-  const isAdmin = roles.includes("admin");
+  const isAdmin = roles.includes("super_admin") || roles.includes("admin");
+  const callerIsMaster = isSuperAdmin || isMasterSuperAdmin(rbac);
   const isGenAmir = isGeneralAmirUser(rbac);
 
   const loadData = useCallback(async () => {
@@ -212,6 +230,22 @@ export function PortalAccountManager({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!externalCreatePreset || externalCreatePreset.portalKind !== portalKind) return;
+    if (!fixedUnitSlug) setFilterUnit(externalCreatePreset.unitSlug);
+    if (!fixedDivision) setFilterDivision(externalCreatePreset.division);
+    setCreateForm((prev) => ({
+      ...prev,
+      portalKind: externalCreatePreset.portalKind,
+      unitSlug: externalCreatePreset.unitSlug,
+      division: externalCreatePreset.division,
+      gender: externalCreatePreset.division === "sisters" ? "sisters" : "brothers",
+      positionRole: "general_leader",
+      permissions: { ...DEFAULT_ROLE_PERMISSIONS.general_leader },
+    }));
+    setCreateOpen(true);
+  }, [externalCreatePreset, portalKind, fixedUnitSlug, fixedDivision]);
 
   const relevantUnits = useMemo(
     () => units.filter((u) => u.portal_kind === createForm.portalKind),
@@ -380,11 +414,44 @@ export function PortalAccountManager({
         toast.success(`Controlled account provisioned for ${createForm.fullName.trim()}`);
         await loadData();
       } else {
+        const userId = `usr-${Date.now()}`;
+        const membershipId = `loc-${Date.now()}`;
+        const cleanUsername =
+          createForm.username.trim().toLowerCase().replace(/^@+/, "") ||
+          createForm.email.trim().split("@")[0].toLowerCase();
+        const portalRole = createForm.portalKind === "committee" ? "committee" : "amir";
+
+        const { temporaryPassword } = await upsertPreviewStaffCredential({
+          userId,
+          fullName: createForm.fullName.trim(),
+          email: createForm.email.trim().toLowerCase(),
+          username: cleanUsername,
+          gender: createForm.gender === "sisters" ? "female" : "male",
+          department: createForm.department,
+          batchYear: createForm.batchYear,
+          roles: [portalRole],
+          initialPassword: createForm.initialPassword.trim() || undefined,
+          membership: {
+            id: membershipId,
+            userId,
+            universityId: uniId,
+            unitId: targetUnit?.id || `unit-${createForm.unitSlug}`,
+            unitSlug: createForm.unitSlug,
+            unitName: targetUnit?.name || createForm.unitSlug,
+            portalKind: createForm.portalKind,
+            division: createForm.division,
+            positionRole: createForm.positionRole,
+            customTitle: createForm.customTitle.trim() || null,
+            permissions: createForm.permissions,
+            isActive: true,
+          },
+        });
+
         const localMember: StaffDirectoryMember = {
-          membership_id: `loc-${Date.now()}`,
-          user_id: `usr-${Date.now()}`,
+          membership_id: membershipId,
+          user_id: userId,
           full_name: createForm.fullName.trim(),
-          username: createForm.username.trim() || createForm.email.split("@")[0],
+          username: cleanUsername,
           department: createForm.department,
           gender: createForm.gender === "sisters" ? "female" : "male",
           is_verified: true,
@@ -413,8 +480,16 @@ export function PortalAccountManager({
           ),
         ];
         saveLocalRoster(updated);
+        emitPortalRosterSync();
         setDirectory(updated);
-        toast.success(`Preview roster updated for ${createForm.fullName.trim()} (Edge Function provisions Auth in production)`);
+        setHandoffInfo({
+          fullName: createForm.fullName.trim(),
+          email: createForm.email.trim().toLowerCase(),
+          username: cleanUsername,
+          recoveryLink: null,
+          temporaryPassword,
+        });
+        toast.success(`Controlled account provisioned for ${createForm.fullName.trim()}`);
       }
 
       setCreateOpen(false);
@@ -423,6 +498,7 @@ export function PortalAccountManager({
         fullName: "",
         email: "",
         username: "",
+        initialPassword: "",
         customTitle: "",
       }));
     } catch (err) {
@@ -511,6 +587,7 @@ export function PortalAccountManager({
       } else {
         const next = loadLocalRoster().filter((m) => m.membership_id !== member.membership_id);
         saveLocalRoster(next);
+        emitPortalRosterSync();
         setDirectory(next);
       }
       toast.success(`Revoked ${member.full_name}'s ${member.unit_name} role`);
@@ -530,10 +607,12 @@ export function PortalAccountManager({
         });
         await loadData();
       } else {
+        setPreviewAccountActive(member.user_id, nextActive);
         const next = loadLocalRoster().map((m) =>
           m.user_id === member.user_id ? { ...m, is_active: nextActive } : m
         );
         saveLocalRoster(next);
+        emitPortalRosterSync();
         setDirectory(next);
       }
       toast.success(nextActive ? `Reactivated ${member.full_name}` : `Deactivated ${member.full_name}'s account`);
@@ -726,7 +805,9 @@ export function PortalAccountManager({
                     </p>
                   </div>
 
-                  {canManageCurrentScope && member.user_id !== user?.id && (
+                  {canManageCurrentScope &&
+                    member.user_id !== user?.id &&
+                    (callerIsMaster || !readPreviewAccounts().some((a) => a.id === member.user_id && a.isSuperAdmin)) && (
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {(isAdmin || isGenAmir) && (
                         <>
@@ -912,13 +993,27 @@ export function PortalAccountManager({
               </div>
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs">Custom Officer Title (Optional)</Label>
-              <Input
-                value={createForm.customTitle}
-                onChange={(e) => setCreateForm((p) => ({ ...p, customTitle: e.target.value }))}
-                placeholder="e.g. Tajweed Editorial Writer, Scholarship Auditor"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Custom Officer Title (Optional)</Label>
+                <Input
+                  value={createForm.customTitle}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, customTitle: e.target.value }))}
+                  placeholder="e.g. Tajweed Editorial Writer, Scholarship Auditor"
+                />
+              </div>
+              {!isSupabaseConfigured && (
+                <div className="space-y-1">
+                  <Label className="text-xs">Initial Password (Optional)</Label>
+                  <Input
+                    type="password"
+                    value={createForm.initialPassword}
+                    onChange={(e) => setCreateForm((p) => ({ ...p, initialPassword: e.target.value }))}
+                    placeholder="Leave blank to auto-generate"
+                    autoComplete="new-password"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-2 rounded-xl border border-border p-3 bg-secondary/20">

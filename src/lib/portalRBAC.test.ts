@@ -168,7 +168,7 @@ describe("Hierarchical Amir & Committee RBAC engine", () => {
   });
 
   it("keeps Committee and Amir portals separated cleanly and enforces 10->15 Amir & 5 Committee quotas", () => {
-    expect([...PRIMARY_AMIR_SECTORS]).toEqual(["main", "academic", "crowd", "financial", "social"]);
+    expect([...PRIMARY_AMIR_SECTORS]).toEqual(["main", "qiraat", "academic", "financial", "social"]);
     expect(PRIMARY_AMIR_LEADERSHIP_ACCOUNTS).toBe(10);
     expect(MAX_AMIR_LEADERSHIP_ACCOUNTS).toBe(15);
     expect(PRIMARY_COMMITTEE_ACCOUNTS).toBe(5);
@@ -202,7 +202,7 @@ describe("Hierarchical Amir & Committee RBAC engine", () => {
         id: `l-${idx}`,
         userId: `u-l-${idx}`,
         unitId: `unit-${idx}`,
-        unitSlug: "crowd",
+        unitSlug: "qiraat",
         division: idx % 2 === 0 ? "brothers" : "sisters",
         positionRole: idx % 2 === 0 ? "general_leader" : "deputy_leader",
       })
@@ -240,5 +240,25 @@ describe("Hierarchical Amir & Committee RBAC engine", () => {
     );
     expect(validateCommitteeAccountQuota(fiveCommittee, "u-c-new").ok).toBe(false);
     expect(validateCommitteeAccountQuota(fiveCommittee, "u-c-new", { allowExpanded: true }).ok).toBe(true);
+  });
+
+  it("grants Master Super Admin full oversight across all Amir sectors and Committee portals", () => {
+    const superAdminCtx = buildRBACContext({
+      userId: "u-sa",
+      roles: ["super_admin", "admin", "student"],
+      memberships: [],
+      isActiveAccount: true,
+    });
+
+    expect(getAccessibleUnitSlugs(superAdminCtx, "amir_sector")).toBe("all");
+    expect(getAccessibleUnitSlugs(superAdminCtx, "committee")).toBe("all");
+    expect(hasUnitAccess(superAdminCtx, "amir_sector", "qiraat", "sisters")).toBe(true);
+    expect(hasUnitAccess(superAdminCtx, "committee", "khadim")).toBe(true);
+    expect(hasUnitPermission(superAdminCtx, "committee", "election", "manage_elections")).toBe(true);
+    expect(canManageUnitTeam(superAdminCtx, "amir_sector", "financial", "brothers")).toBe(true);
+    expect(canSignInToPortal(["super_admin"], "admin", { isActiveAccount: true })).toBe(true);
+    expect(canSignInToPortal(["super_admin"], "amir", { isActiveAccount: true })).toBe(true);
+    expect(canSignInToPortal(["super_admin"], "committee", { isActiveAccount: true })).toBe(true);
+    expect(portalHome(["super_admin", "admin"])).toBe("/admin");
   });
 });

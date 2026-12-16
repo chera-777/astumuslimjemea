@@ -6,6 +6,8 @@ const RequestSchema = z.object({
   fullName: z.string().trim().min(3).max(160),
   department: z.string().trim().max(120).optional().nullable(),
   batchYear: z.string().trim().max(60).optional().nullable(),
+  semester: z.string().trim().max(60).optional().nullable(),
+  academicSchool: z.string().trim().max(160).optional().nullable(),
   studentId: z.string().trim().max(40).optional().nullable(),
 });
 
@@ -90,7 +92,7 @@ async function queryAstuPortal(fullName: string): Promise<{
       return {
         reachable: false,
         candidates: [],
-        reason: `ASTU portal lookup endpoint returned HTTP ${res.status}. Switching to ID card verification.`,
+        reason: `ASTU portal lookup returned HTTP ${res.status}. You can retry later or use Student ID Card Verification.`,
       };
     }
 
@@ -100,7 +102,7 @@ async function queryAstuPortal(fullName: string): Promise<{
         reachable: false,
         candidates: [],
         reason:
-          "ASTU public directory API is not directly exposed on portal.astu.edu.et. Upload your Student ID card to verify.",
+          "ASTU automated directory is currently unavailable. Please switch to Student ID Card Upload Verification.",
       };
     }
 
@@ -139,8 +141,8 @@ async function queryAstuPortal(fullName: string): Promise<{
       candidates: [],
       reason:
         err instanceof Error && err.name === "AbortError"
-          ? "ASTU portal lookup timed out. Continue with Student ID card verification."
-          : "Could not reach ASTU portal directory right now. Continue with Student ID card verification.",
+          ? "ASTU portal lookup timed out. You can retry or switch to Student ID Card Upload Verification."
+          : "Could not reach ASTU portal directory right now. Retry or switch to Student ID Card Upload Verification.",
     };
   } finally {
     clearTimeout(timeoutId);
@@ -176,14 +178,46 @@ Deno.serve(async (req) => {
       return json({ error: "Please enter a valid official full name (3–160 characters)." }, 400);
     }
 
-    const { fullName, department, batchYear, studentId } = parsed.data;
+    const { fullName, department, batchYear, semester, academicSchool, studentId } = parsed.data;
     const { tokens } = normalizeName(fullName);
+
+    const dbClient = serviceRoleKey
+      ? createClient(supabaseUrl, serviceRoleKey)
+      : userClient;
+
+    const { data: existing } = await dbClient
+      .from("student_verifications")
+      .select("id, status, attempt_count")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    let verificationId = existing?.id;
+    const prevStatus = existing?.status ?? "unverified";
+
     if (tokens.length < 2) {
+      const msg = "Provide at least your first and father's official full name or switch to ID Card Verification.";
+      if (verificationId) {
+        await dbClient
+          .from("student_verifications")
+          .update({
+            status: "additional_identification_required",
+            full_name: fullName,
+            verification_method: "name_lookup",
+            department: department || null,
+            batch_year: batchYear || null,
+            semester: semester || null,
+            academic_school: academicSchool || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", verificationId);
+      }
       return json(
         {
+          verificationId: verificationId ?? null,
           status: "additional_identification_required",
+          outcomeKind: "no_match",
           outcome: "no_match",
-          message: "Provide at least your first and father's official full name or upload your Student ID card.",
+          message: msg,
         },
         200
       );
@@ -202,37 +236,24 @@ Deno.serve(async (req) => {
         ? scored.filter((item) => item.c.department.toLowerCase() === deptNormalized)
         : scored;
 
-    const dbClient = serviceRoleKey
-      ? createClient(supabaseUrl, serviceRoleKey)
-      : userClient;
-
     let nextStatus: "automatically_verified" | "additional_identification_required" =
       "additional_identification_required";
     let matchedRecord: PortalCandidate | null = null;
-    let outcome: "unique_match" | "ambiguous" | "no_match" | "unavailable" = "unavailable";
+    let outcomeKind: "unique_match" | "ambiguous" | "no_match" | "unavailable" = "unavailable";
     let auditNote = portalResult.reason;
 
     if (disambiguated.length === 1 && disambiguated[0].c.enrollmentStatus === "active") {
       matchedRecord = disambiguated[0].c;
       nextStatus = "automatically_verified";
-      outcome = "unique_match";
-      auditNote = `Approach 1 automated portal match confirmed (${matchedRecord.department}, ${matchedRecord.admissionYear}).`;
+      outcomeKind = "unique_match";
+      auditNote = `Automatic enrollment lookup confirmed (${matchedRecord.department}, ${matchedRecord.admissionYear}).`;
     } else if (scored.length > 1) {
-      outcome = "ambiguous";
-      auditNote = `Multiple records (${scored.length}) matched "${fullName}". Additional Student ID card required.`;
+      outcomeKind = "ambiguous";
+      auditNote = `Multiple records (${scored.length}) matched "${fullName}". Select your department or switch to Student ID Card Verification.`;
     } else if (portalResult.reachable) {
-      outcome = "no_match";
-      auditNote = `No unique active match on portal for "${fullName}". Routed to ID card verification.`;
+      outcomeKind = "no_match";
+      auditNote = `No single active ASTU record matched "${fullName}". Double-check spelling or switch to Student ID Card Verification.`;
     }
-
-    const { data: existing } = await dbClient
-      .from("student_verifications")
-      .select("id, status, attempt_count")
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    let verificationId = existing?.id;
-    const prevStatus = existing?.status ?? "unverified";
 
     const upsertFields = {
       user_id: userId,
@@ -241,6 +262,8 @@ Deno.serve(async (req) => {
       student_id: studentId || null,
       department: matchedRecord?.department || department || null,
       batch_year: batchYear || null,
+      semester: semester || null,
+      academic_school: academicSchool || null,
       verification_method: "name_lookup",
       admission_year: matchedRecord?.admissionYear || null,
       enrollment_status: matchedRecord?.enrollmentStatus || null,
@@ -248,19 +271,26 @@ Deno.serve(async (req) => {
       matched_record: matchedRecord,
       verified_at: nextStatus === "automatically_verified" ? new Date().toISOString() : null,
       attempt_count: (existing?.attempt_count ?? 0) + 1,
+      updated_at: new Date().toISOString(),
     };
 
     if (verificationId) {
-      await dbClient
+      const { error: updateErr } = await dbClient
         .from("student_verifications")
         .update(upsertFields)
         .eq("id", verificationId);
+      if (updateErr) {
+        return json({ error: `Could not save verification record: ${updateErr.message}` }, 500);
+      }
     } else {
-      const { data: inserted } = await dbClient
+      const { data: inserted, error: insertErr } = await dbClient
         .from("student_verifications")
         .insert(upsertFields)
         .select("id")
         .single();
+      if (insertErr) {
+        return json({ error: `Could not create verification record: ${insertErr.message}` }, 500);
+      }
       verificationId = inserted?.id;
     }
 
@@ -282,6 +312,8 @@ Deno.serve(async (req) => {
           full_name: matchedRecord.officialFullName,
           department: matchedRecord.department || department || null,
           batch_year: batchYear || null,
+          semester: semester || null,
+          academic_school: academicSchool || null,
           ...(studentId ? { student_id: studentId } : {}),
         })
         .eq("id", userId);
@@ -298,7 +330,8 @@ Deno.serve(async (req) => {
     return json({
       verificationId,
       status: nextStatus,
-      outcome,
+      outcomeKind,
+      outcome: outcomeKind,
       message: auditNote,
       matchedRecord,
     });

@@ -264,12 +264,24 @@ export function VerificationManager() {
                       <span className="tabular-nums font-medium text-foreground">
                         ID: {item.student_id || "Not provided"}
                       </span>
+                      {item.academic_school && (
+                        <>
+                          <span>·</span>
+                          <span>{item.academic_school}</span>
+                        </>
+                      )}
                       <span>·</span>
                       <span>{item.department || "Department unset"}</span>
                       {item.batch_year && (
                         <>
                           <span>·</span>
                           <span>{item.batch_year}</span>
+                        </>
+                      )}
+                      {item.semester && (
+                        <>
+                          <span>·</span>
+                          <span>{item.semester}</span>
                         </>
                       )}
                       {item.admission_year && (

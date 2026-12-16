@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import Index from "@/pages/Index";
 import { AuthDialog } from "@/components/AuthDialog";
-import { resolveAmirSector } from "@/lib/portalWorkflows";
+import { listAllAmirSectors, resolveAmirSector } from "@/lib/portalWorkflows";
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
@@ -89,14 +89,17 @@ describe("Project refinement requirements", () => {
     expect((screen.getByLabelText("Password") as HTMLInputElement).placeholder).toBeTruthy();
   });
 
-  it("resolves Crowd Sector in both Brothers and Sisters divisions", () => {
-    const brothersCrowd = resolveAmirSector("crowd");
-    expect(brothersCrowd.title).toBe("Crowd Sector");
-    expect(brothersCrowd.division).toBe("brothers");
+  it("resolves the 5 core sectors including Qira'at Sector in both Brothers and Sisters divisions", () => {
+    const brothersQiraat = resolveAmirSector("qiraat");
+    expect(brothersQiraat.title).toBe("Qira'at Sector");
+    expect(brothersQiraat.division).toBe("brothers");
 
-    const sistersCrowd = resolveAmirSector("crowd-s");
-    expect(sistersCrowd.title).toBe("Crowd Sector");
-    expect(sistersCrowd.division).toBe("sisters");
-    expect(sistersCrowd.headTitle).toBe("Amirah");
+    const sistersQiraat = resolveAmirSector("qiraat-s");
+    expect(sistersQiraat.title).toBe("Qira'at Sector");
+    expect(sistersQiraat.division).toBe("sisters");
+    expect(sistersQiraat.headTitle).toBe("Amirah");
+
+    const allKeys = listAllAmirSectors("brothers").map((s) => s.key);
+    expect(allKeys).toEqual(["main", "qiraat", "academic", "financial", "social"]);
   });
 });

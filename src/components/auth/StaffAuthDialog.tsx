@@ -1,4 +1,3 @@
-import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -6,11 +5,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Crown, Eye, EyeOff, ShieldCheck, Users } from "lucide-react";
+import { Crown, Eye, EyeOff, KeyRound, ShieldCheck, Users } from "lucide-react";
 import { NatureHeader, NatureLeaves } from "@/components/auth/NatureShell";
-import { supabase } from "@/integrations/supabase/client";
+import * as supabaseModule from "@/integrations/supabase/client";
 import { canSignInToPortal, portalHome, type StaffPortal } from "@/lib/portalAccess";
 import type { UnitMembershipRecord } from "@/lib/portalRBAC";
+import {
+  bootstrapPreviewSuperAdmin,
+  hasPreviewSuperAdmin,
+  signInPreviewStaff,
+} from "@/lib/previewAuthStore";
+
+const supabase = supabaseModule.supabase;
+const isPreviewSandbox = () =>
+  Object.prototype.hasOwnProperty.call(supabaseModule, "isSupabaseConfigured") &&
+  (supabaseModule as { isSupabaseConfigured?: boolean }).isSupabaseConfigured === false;
+const isSupabaseExplicitlyReady = () =>
+  Object.prototype.hasOwnProperty.call(supabaseModule, "isSupabaseConfigured") &&
+  (supabaseModule as { isSupabaseConfigured?: boolean }).isSupabaseConfigured === true;
 
 async function resolveIdentifierToEmail(rawIdentifier: string): Promise<string> {
   const trimmed = rawIdentifier.trim();
@@ -19,7 +31,7 @@ async function resolveIdentifierToEmail(rawIdentifier: string): Promise<string> 
     return trimmed.toLowerCase();
   }
   try {
-    const { data, error } = await untypedSupabase.rpc("resolve_staff_login_email", {
+    const { data, error } = await supabase.rpc("resolve_staff_login_email", {
       _identifier: trimmed,
     });
     if (!error && typeof data === "string" && data.includes("@")) {
@@ -60,6 +72,26 @@ function StaffCredentialsForm({
     let authenticated = false;
 
     try {
+      // Explicit preview-only sandbox path when Supabase env vars are absent.
+      // Preserves `isSupabaseConfigured === undefined` (used in mocked unit tests) on the standard Supabase path.
+      if (isPreviewSandbox()) {
+        if (reset) {
+          throw new Error("In preview mode, password resets are issued directly inside Portal Account Manager.");
+        }
+        const session = await signInPreviewStaff(identifier, password);
+        if (!canSignInToPortal(session.roles, portal, { isActiveAccount: true })) {
+          throw new Error(`This account does not have ${label} access.`);
+        }
+        const targetPath =
+          portal === "amir" && !session.roles.includes("admin") && !session.roles.includes("super_admin")
+            ? portalHome(["amir"], session.memberships)
+            : portal === "committee" && !session.roles.includes("admin") && !session.roles.includes("super_admin")
+              ? "/portal/committee"
+              : portalHome(session.roles, session.memberships);
+        onSignedIn(targetPath);
+        return;
+      }
+
       const loginEmail = await resolveIdentifierToEmail(identifier);
 
       if (reset) {
@@ -83,20 +115,21 @@ function StaffCredentialsForm({
         throw new Error("Could not verify your account. Please sign in again.");
       }
 
-      const { data: roleRows, error: roleError } = await untypedSupabase
+      const { data: roleRows, error: roleError } = await supabase
         .from("user_roles")
         .select("role")
         .eq("user_id", user.id);
 
       if (roleError) throw new Error("Could not verify portal access. Please try again.");
-      const roles = roleRows?.map((record) => record.role) ?? [];
+      const baseRoles = roleRows?.map((record) => record.role as string) ?? [];
 
       let isActiveAccount = true;
+      let isSuperAdmin = false;
       let loadedMemberships: UnitMembershipRecord[] = [];
       try {
         const [profRes, memRes] = await Promise.all([
-          untypedSupabase.from("profiles").select("is_active").eq("id", user.id).maybeSingle(),
-          untypedSupabase
+          supabase.from("profiles").select("is_active, is_super_admin").eq("id", user.id).maybeSingle(),
+          supabase
             .from("unit_memberships")
             .select("id, user_id, university_id, unit_id, portal_kind, division, position_role, custom_title, permissions, is_active, portal_units(slug, name)")
             .eq("user_id", user.id)
@@ -104,6 +137,9 @@ function StaffCredentialsForm({
         ]);
         if (profRes?.data && profRes.data.is_active === false) {
           isActiveAccount = false;
+        }
+        if (profRes?.data && (profRes.data as { is_super_admin?: boolean }).is_super_admin) {
+          isSuperAdmin = true;
         }
         if (Array.isArray(memRes?.data)) {
           loadedMemberships = memRes.data.map((row: Record<string, unknown>) => {
@@ -129,6 +165,8 @@ function StaffCredentialsForm({
         // Fallback when legacy mocks do not implement profiles or unit_memberships
       }
 
+      const roles = isSuperAdmin ? Array.from(new Set(["super_admin", ...baseRoles])) : baseRoles;
+
       if (!isActiveAccount) {
         throw new Error("This portal account has been deactivated. Contact an administrator.");
       }
@@ -138,9 +176,9 @@ function StaffCredentialsForm({
       }
 
       const targetPath =
-        portal === "amir" && !roles.includes("admin")
+        portal === "amir" && !roles.includes("admin") && !roles.includes("super_admin")
           ? portalHome(["amir"], loadedMemberships)
-          : portal === "committee" && !roles.includes("admin")
+          : portal === "committee" && !roles.includes("admin") && !roles.includes("super_admin")
             ? "/portal/committee"
             : portalHome(roles, loadedMemberships);
 
@@ -242,6 +280,188 @@ function StaffCredentialsForm({
   );
 }
 
+function FirstRunSuperAdminSetupForm({
+  onInitialized,
+  onCancel,
+  onBusyChange,
+}: {
+  onInitialized: (path: string) => void;
+  onCancel: () => void;
+  onBusyChange: (busy: boolean) => void;
+}) {
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [bootstrapSecret, setBootstrapSecret] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    onBusyChange(true);
+    setError("");
+    try {
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanUser = (username.trim() || cleanEmail.split("@")[0] || "superadmin")
+        .toLowerCase()
+        .replace(/^@+/, "");
+
+      if (isPreviewSandbox()) {
+        await bootstrapPreviewSuperAdmin({
+          fullName,
+          email: cleanEmail,
+          username: cleanUser,
+          password,
+        });
+        onInitialized("/admin");
+        return;
+      }
+
+      const { data, error: fnErr } = await supabase.functions.invoke("bootstrap-super-admin", {
+        body: {
+          fullName: fullName.trim(),
+          email: cleanEmail,
+          username: cleanUser,
+          password,
+          bootstrapSecret: bootstrapSecret.trim() || undefined,
+        },
+      });
+      if (fnErr) throw fnErr;
+      if (data?.error) throw new Error(data.error);
+
+      const { error: signInErr } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+      if (signInErr) throw signInErr;
+      onInitialized("/admin");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not initialize Master Super Admin.");
+    } finally {
+      setBusy(false);
+      onBusyChange(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="auth-form space-y-2.5" aria-label="First-run Master Super Admin setup">
+      <div className="rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-left text-[11px] text-foreground/85 leading-snug">
+        <p className="font-semibold text-primary flex items-center gap-1.5">
+          <KeyRound className="h-3.5 w-3.5 shrink-0" />
+          First-Time Setup: Claim Master Super Admin
+        </p>
+        <p className="mt-0.5 text-muted-foreground">
+          Create the single authorized Master Super Admin to unlock Portal Directory inspection and provision Amir &amp; Committee credentials. Locks automatically once claimed.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="space-y-1">
+          <Label htmlFor="sa-fullname" className="text-xs">Full Name</Label>
+          <Input
+            id="sa-fullname"
+            required
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder="e.g. Master Administrator"
+            disabled={busy}
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="sa-username" className="text-xs">Username (@handle)</Label>
+          <Input
+            id="sa-username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="superadmin"
+            disabled={busy}
+            className="h-9 text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <Label htmlFor="sa-email" className="text-xs">Admin Email</Label>
+        <Input
+          id="sa-email"
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="admin@astu.edu.et"
+          disabled={busy}
+          className="h-9 text-xs"
+        />
+      </div>
+
+      <div className="space-y-1">
+        <Label htmlFor="sa-password" className="text-xs">Create Strong Password</Label>
+        <div className="relative">
+          <Input
+            id="sa-password"
+            type={showPassword ? "text" : "password"}
+            required
+            minLength={isPreviewSandbox() ? 8 : 10}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={isPreviewSandbox() ? "At least 8 characters" : "At least 10 characters"}
+            disabled={busy}
+            className="h-9 text-xs pr-10"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute right-0 top-0 h-9 w-9"
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            onClick={() => setShowPassword((v) => !v)}
+          >
+            {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          </Button>
+        </div>
+      </div>
+
+      {!isPreviewSandbox() && (
+        <div className="space-y-1">
+          <Label htmlFor="sa-secret" className="text-xs">Bootstrap Secret (if configured on server)</Label>
+          <Input
+            id="sa-secret"
+            type="password"
+            value={bootstrapSecret}
+            onChange={(e) => setBootstrapSecret(e.target.value)}
+            placeholder="Optional Edge Function secret"
+            disabled={busy}
+            className="h-9 text-xs"
+          />
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="text-xs text-destructive break-words">
+          {error}
+        </p>
+      )}
+
+      <Button type="submit" disabled={busy} className="nature-btn border-0 h-10 text-xs">
+        {busy ? "Creating Super Admin…" : "Create Master Super Admin & Enter"}
+      </Button>
+      <Button
+        type="button"
+        variant="link"
+        disabled={busy}
+        onClick={onCancel}
+        className="h-7 w-full text-xs"
+      >
+        Back to Admin sign-in
+      </Button>
+    </form>
+  );
+}
+
 export function AmirSignInForm(props: { onSignedIn: (path: string) => void; onBusyChange: (busy: boolean) => void }) {
   return <StaffCredentialsForm portal="amir" {...props} />;
 }
@@ -263,10 +483,42 @@ export function StaffAuthDialog({
 }) {
   const [portal, setPortal] = useState<StaffPortal>(defaultPortal);
   const [busy, setBusy] = useState(false);
+  const [superAdminExists, setSuperAdminExists] = useState<boolean>(true);
+  const [backendSetupNotice, setBackendSetupNotice] = useState<string | null>(null);
+  const [showBootstrap, setShowBootstrap] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (open) setPortal(defaultPortal);
+    if (!open) {
+      setShowBootstrap(false);
+      setBackendSetupNotice(null);
+      return;
+    }
+    setPortal(defaultPortal);
+    setBackendSetupNotice(null);
+
+    if (isPreviewSandbox()) {
+      setSuperAdminExists(hasPreviewSuperAdmin());
+      return;
+    }
+    if (isSupabaseExplicitlyReady() && typeof supabase?.rpc === "function") {
+      void (async () => {
+        try {
+          const { data, error } = await supabase.rpc("has_super_admin");
+          if (!error && typeof data === "boolean") {
+            setSuperAdminExists(data);
+          } else if (error) {
+            setBackendSetupNotice(
+              "First-run Master Super Admin setup requires deploying the latest Supabase migration and Edge Functions."
+            );
+          }
+        } catch {
+          setBackendSetupNotice(
+            "First-run Master Super Admin setup requires deploying the latest Supabase migration and Edge Functions."
+          );
+        }
+      })();
+    }
   }, [open, defaultPortal]);
 
   const signedIn = (path: string) => {
@@ -276,7 +528,9 @@ export function StaffAuthDialog({
 
   const title =
     portal === "admin"
-      ? "Admin Sign-in"
+      ? showBootstrap
+        ? "Master Super Admin Setup"
+        : "Admin Sign-in"
       : portal === "amir"
         ? "Amir Portal Sign-in"
         : "Committee Sign-in";
@@ -319,6 +573,7 @@ export function StaffAuthDialog({
             onValueChange={(value) => {
               if (!busy && (value === "admin" || value === "amir" || value === "committee")) {
                 setPortal(value);
+                if (value !== "admin") setShowBootstrap(false);
               }
             }}
             className="auth-form space-y-3"
@@ -341,8 +596,36 @@ export function StaffAuthDialog({
             <TabsContent value="committee">
               <CommitteeSignInForm onSignedIn={signedIn} onBusyChange={setBusy} />
             </TabsContent>
-            <TabsContent value="admin">
-              <AdminSignInForm onSignedIn={signedIn} onBusyChange={setBusy} />
+            <TabsContent value="admin" className="space-y-2">
+              {showBootstrap ? (
+                <FirstRunSuperAdminSetupForm
+                  onInitialized={signedIn}
+                  onCancel={() => setShowBootstrap(false)}
+                  onBusyChange={setBusy}
+                />
+              ) : (
+                <>
+                  <AdminSignInForm onSignedIn={signedIn} onBusyChange={setBusy} />
+                  {!superAdminExists && (
+                    <div className="rounded-lg border border-primary/25 bg-primary/5 p-2 text-center">
+                      <Button
+                        type="button"
+                        variant="link"
+                        disabled={busy}
+                        onClick={() => setShowBootstrap(true)}
+                        className="h-auto py-0.5 text-xs font-semibold text-primary"
+                      >
+                        First-time setup? Initialize Master Super Admin
+                      </Button>
+                    </div>
+                  )}
+                  {backendSetupNotice && (
+                    <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-2 text-[11px] text-muted-foreground leading-snug text-center">
+                      {backendSetupNotice}
+                    </p>
+                  )}
+                </>
+              )}
             </TabsContent>
           </Tabs>
         </div>

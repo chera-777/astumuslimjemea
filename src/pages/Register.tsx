@@ -9,14 +9,49 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowLeft, Moon, Upload } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { ASTU_DEPARTMENTS, CLASS_YEARS } from "@/lib/astuDepartments";
+import {
+  CLASS_YEARS,
+  SEMESTERS,
+  getAcademicSchoolOptions,
+  getDepartmentsForAcademicSelection,
+  requiresSchoolSelection,
+} from "@/lib/astuDepartments";
 
 const universities = ["ASTU (Adama)", "AAU (Addis Ababa)", "JU (Jimma)", "BDU (Bahir Dar)", "HU (Haramaya)", "MU (Mekelle)"];
-const departments = ASTU_DEPARTMENTS;
 const years = CLASS_YEARS;
 
 const Register = () => {
   const [isCafe, setIsCafe] = useState(false);
+  const [batchYear, setBatchYear] = useState("");
+  const [semester, setSemester] = useState("");
+  const [academicSchool, setAcademicSchool] = useState("");
+  const [department, setDepartment] = useState("");
+
+  const showSchool = requiresSchoolSelection(batchYear, semester);
+  const schoolOptions = getAcademicSchoolOptions(batchYear, semester);
+  const departmentOptions = getDepartmentsForAcademicSelection(batchYear, semester, academicSchool);
+
+  const handleBatchChange = (nextYear: string) => {
+    setBatchYear(nextYear);
+    if (!requiresSchoolSelection(nextYear, semester)) {
+      setAcademicSchool("");
+    }
+  };
+
+  const handleSemesterChange = (nextSem: string) => {
+    setSemester(nextSem);
+    if (!requiresSchoolSelection(batchYear, nextSem)) {
+      setAcademicSchool("");
+    }
+  };
+
+  const handleSchoolChange = (nextSchool: string) => {
+    setAcademicSchool(nextSchool);
+    const allowed = getDepartmentsForAcademicSelection(batchYear, semester, nextSchool);
+    if (department && !allowed.includes(department)) {
+      setDepartment("");
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,23 +119,52 @@ const Register = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label className="font-body text-sm">Department</Label>
-                  <Select required>
-                    <SelectTrigger><SelectValue placeholder="Select dept" /></SelectTrigger>
-                    <SelectContent>
-                      {departments.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
                   <Label className="font-body text-sm">Batch / Year</Label>
-                  <Select required>
+                  <Select value={batchYear || undefined} onValueChange={handleBatchChange} required>
                     <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
                     <SelectContent>
                       {years.map(y => <SelectItem key={y} value={y}>{y}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1.5">
+                  <Label className="font-body text-sm">Semester</Label>
+                  <Select value={semester || undefined} onValueChange={handleSemesterChange} required>
+                    <SelectTrigger><SelectValue placeholder="Select semester" /></SelectTrigger>
+                    <SelectContent>
+                      {SEMESTERS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {showSchool && (
+                <div className="space-y-1.5">
+                  <Label className="font-body text-sm">Academic School</Label>
+                  <Select value={academicSchool || undefined} onValueChange={handleSchoolChange} required>
+                    <SelectTrigger><SelectValue placeholder="Select school" /></SelectTrigger>
+                    <SelectContent>
+                      {schoolOptions.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label className="font-body text-sm">Department</Label>
+                <Select
+                  value={department || undefined}
+                  onValueChange={setDepartment}
+                  disabled={showSchool && !academicSchool}
+                  required
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder={showSchool && !academicSchool ? "Select school first" : "Select dept"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {departmentOptions.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="flex items-center gap-3 p-3 rounded-lg bg-secondary">

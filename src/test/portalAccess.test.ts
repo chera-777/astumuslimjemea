@@ -23,6 +23,10 @@ describe("Assigned-role portal destinations", () => {
     expect(canSignInToPortal(["committee"], "committee")).toBe(true);
   });
   it("preserves intentional Student access for all management roles", () => {
-    for (const role of ["student", "admin", "amir", "committee"]) expect(studentPortalRoles.includes(role)).toBe(true);
+    for (const role of ["student", "admin", "super_admin", "amir", "committee"]) {
+      expect(studentPortalRoles.includes(role)).toBe(true);
+    }
+    expect(portalHome(["super_admin"])).toBe("/admin");
+    expect(canSignInToPortal(["super_admin"], "admin")).toBe(true);
   });
 });

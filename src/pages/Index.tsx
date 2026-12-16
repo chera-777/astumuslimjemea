@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { motion } from "framer-motion";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthDialog } from "@/components/AuthDialog";
@@ -12,6 +12,7 @@ import logo from "@/assets/logo-leaf.png";
 import jamaaLogo from "@/assets/jamaa-logo.png";
 
 const Index = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"register" | "signin">("register");
   const [, setLogoClicks] = useState(0);
@@ -20,6 +21,18 @@ const Index = () => {
   const clickTimer = useRef<ReturnType<typeof setTimeout>>();
   const { user, roles, memberships, loading, authError, oauthError, clearOAuthError, retryAuth } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const requestedStaff = searchParams.get("staff");
+    if (requestedStaff === "admin" || requestedStaff === "amir" || requestedStaff === "committee") {
+      setStaffPortal(requestedStaff);
+      setAuthOpen(false);
+      setStaffOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("staff");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     if (!loading && !authError && user && !staffOpen) {

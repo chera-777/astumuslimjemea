@@ -1,6 +1,6 @@
 import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
-import { ASTU_DEPARTMENTS } from "@/lib/astuDepartments";
+import { ASTU_DEPARTMENTS, requiresSchoolSelection } from "@/lib/astuDepartments";
 import {
   evaluatePortalCandidates,
   extractIdMetadataFromText,
@@ -18,6 +18,8 @@ export interface StudentVerificationRecord {
   student_id: string | null;
   department: string | null;
   batch_year: string | null;
+  semester: string | null;
+  academic_school: string | null;
   id_card_url: string | null;
   verification_method: VerificationMethod;
   admission_year: string | null;
@@ -110,6 +112,8 @@ function seedPreviewRecords(currentUserId: string, fullName?: string): StudentVe
       student_id: null,
       department: null,
       batch_year: null,
+      semester: null,
+      academic_school: null,
       id_card_url: null,
       verification_method: "name_lookup",
       admission_year: null,
@@ -131,7 +135,9 @@ function seedPreviewRecords(currentUserId: string, fullName?: string): StudentVe
       full_name: "Abdurahman Kemal Hussien",
       student_id: "UGR/28419/15",
       department: "Computer Science & Engineering",
-      batch_year: "3rd Year",
+      batch_year: "3rd year",
+      semester: "1st semester",
+      academic_school: null,
       id_card_url: "preview://astu-id-ugr-28419-15",
       verification_method: "combined_id_card",
       admission_year: "2022/23 (2015 E.C.)",
@@ -157,7 +163,9 @@ function seedPreviewRecords(currentUserId: string, fullName?: string): StudentVe
       full_name: "Mohammed Ali Hassan",
       student_id: "UGR/30112/16",
       department: "Mechanical Engineering",
-      batch_year: "2nd Year",
+      batch_year: "2nd year",
+      semester: "1st semester",
+      academic_school: "School of Mechanical, Chemical, and Materials Science and Engineering",
       id_card_url: null,
       verification_method: "name_lookup",
       admission_year: null,
@@ -415,8 +423,16 @@ export async function runAutomatedPortalLookup(params: {
   fullName: string;
   department?: string | null;
   batchYear?: string | null;
+  semester?: string | null;
+  academicSchool?: string | null;
   studentId?: string | null;
 }): Promise<AutomatedLookupResult> {
+  const nextBatch = params.batchYear || null;
+  const nextSemester = params.semester || null;
+  const nextSchool = requiresSchoolSelection(nextBatch, nextSemester)
+    ? params.academicSchool || null
+    : null;
+
   if (!isSupabaseConfigured) {
     const records = readPreviewRecords(params.userId, params.fullName);
     const existingIdx = records.findIndex((r) => r.user_id === params.userId);
@@ -443,7 +459,11 @@ export async function runAutomatedPortalLookup(params: {
     } else if (outcome.kind === "no_match") {
       nextStatus = "additional_identification_required";
       message =
-        "No unique match found in automated ASTU lookup. Please upload your ASTU Student ID card below so an administrator can verify your enrollment.";
+        "No unique ASTU enrollment record matched this name and academic selection. Check your details and retry, or switch to Student ID Card Upload.";
+    } else if (outcome.kind === "ambiguous") {
+      nextStatus = "additional_identification_required";
+      message =
+        "Multiple enrollment records matched this name. Add your academic department and retry, or switch to Student ID Card Upload.";
     }
 
     const updatedRecord: StudentVerificationRecord = {
@@ -453,7 +473,9 @@ export async function runAutomatedPortalLookup(params: {
       full_name: params.fullName.trim(),
       student_id: params.studentId?.trim().toUpperCase() || existing?.student_id || null,
       department,
-      batch_year: params.batchYear || existing?.batch_year || null,
+      batch_year: nextBatch || existing?.batch_year || null,
+      semester: nextSemester || existing?.semester || null,
+      academic_school: nextSchool,
       id_card_url: existing?.id_card_url ?? null,
       verification_method: "name_lookup",
       admission_year: admissionYear,
@@ -492,36 +514,60 @@ export async function runAutomatedPortalLookup(params: {
     };
   }
 
-  const { data, error } = await supabase.functions.invoke("verify-astu-student", {
-    body: {
-      fullName: params.fullName.trim(),
-      department: params.department || null,
-      batchYear: params.batchYear || null,
-      studentId: params.studentId?.trim().toUpperCase() || null,
-    },
-  });
+  let data: unknown = null;
+  let invokeError: unknown = null;
+  try {
+    const res = await supabase.functions.invoke("verify-astu-student", {
+      body: {
+        fullName: params.fullName.trim(),
+        department: params.department || null,
+        batchYear: nextBatch,
+        semester: nextSemester,
+        academicSchool: nextSchool,
+        studentId: params.studentId?.trim().toUpperCase() || null,
+      },
+    });
+    data = res.data;
+    invokeError = res.error;
+  } catch (err) {
+    invokeError = err;
+  }
 
-  if (error) {
-    // Graceful fallback: Edge Function may not be deployed in every sandbox; create additional_id state via RPC
-    await (supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }>)(
-      "submit_student_verification",
-      {
-        _full_name: params.fullName.trim(),
-        _student_id: params.studentId?.trim().toUpperCase() || null,
-        _department: params.department || null,
-        _batch_year: params.batchYear || null,
-        _id_card_url: null,
-        _verification_method: "name_lookup",
-        _ocr_extracted: null,
-      }
-    );
-    const reloaded = await loadMyVerification(params.userId, params.fullName);
+  if (invokeError) {
+    try {
+      await (supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }>)(
+        "submit_student_verification",
+        {
+          _full_name: params.fullName.trim(),
+          _student_id: params.studentId?.trim().toUpperCase() || null,
+          _department: params.department || null,
+          _batch_year: nextBatch,
+          _semester: nextSemester,
+          _academic_school: nextSchool,
+          _id_card_url: null,
+          _verification_method: "name_lookup",
+          _ocr_extracted: null,
+        }
+      );
+    } catch {
+      // keep UI responsive even if fallback RPC rejects
+    }
+    const reloaded = await loadMyVerification(params.userId, params.fullName).catch(() => ({
+      record: null,
+      auditLogs: [],
+    }));
+    const safeStatus: VerificationStatus =
+      reloaded.record?.status && reloaded.record.status !== "pending_automated"
+        ? reloaded.record.status
+        : "additional_identification_required";
     return {
-      status: reloaded.record?.status ?? "additional_identification_required",
+      status: safeStatus,
       outcomeKind: "unavailable",
       message:
-        "ASTU portal lookup could not be reached automatically. Proceed with Approach 2 by uploading your ASTU Student ID card.",
-      record: reloaded.record,
+        "ASTU enrollment lookup is currently unavailable. Retry in a moment or switch to Student ID Card Upload Verification.",
+      record: reloaded.record
+        ? { ...reloaded.record, status: safeStatus }
+        : null,
       auditLogs: reloaded.auditLogs,
     };
   }
@@ -529,16 +575,23 @@ export async function runAutomatedPortalLookup(params: {
   const payload = (data ?? {}) as {
     status?: VerificationStatus;
     outcomeKind?: AutomatedLookupResult["outcomeKind"];
+    outcome?: AutomatedLookupResult["outcomeKind"];
     message?: string;
   };
   const reloaded = await loadMyVerification(params.userId, params.fullName);
+  const rawStatus = payload.status ?? reloaded.record?.status ?? "additional_identification_required";
+  const resolvedStatus: VerificationStatus =
+    rawStatus === "pending_automated" ? "additional_identification_required" : rawStatus;
+  const resolvedOutcome = payload.outcomeKind ?? payload.outcome ?? "no_match";
   return {
-    status: payload.status ?? reloaded.record?.status ?? "additional_identification_required",
-    outcomeKind: payload.outcomeKind ?? "no_match",
+    status: resolvedStatus,
+    outcomeKind: resolvedOutcome,
     message:
       payload.message ??
-      "Automated lookup completed. Check your status below.",
-    record: reloaded.record,
+      (resolvedStatus === "automatically_verified"
+        ? "Enrollment verified automatically."
+        : "Could not automatically confirm a unique enrollment record. Retry or switch to Student ID Card Upload."),
+    record: reloaded.record ? { ...reloaded.record, status: resolvedStatus } : null,
     auditLogs: reloaded.auditLogs,
   };
 }
@@ -549,11 +602,16 @@ export async function submitIdCardVerification(params: {
   studentId: string;
   department: string | null;
   batchYear: string | null;
+  semester?: string | null;
+  academicSchool?: string | null;
   idCardStoragePath: string;
   ocrExtracted?: StudentVerificationRecord["ocr_extracted"];
 }): Promise<{ record: StudentVerificationRecord | null; auditLogs: VerificationAuditEntry[] }> {
   const parsedId = validateAstuStudentId(params.studentId);
   const normalizedId = parsedId.valid ? parsedId.normalized : params.studentId.trim().toUpperCase();
+  const nextSchool = requiresSchoolSelection(params.batchYear, params.semester)
+    ? params.academicSchool || null
+    : null;
 
   if (!isSupabaseConfigured) {
     const records = readPreviewRecords(params.userId, params.fullName);
@@ -569,6 +627,8 @@ export async function submitIdCardVerification(params: {
       student_id: normalizedId,
       department: params.department,
       batch_year: params.batchYear,
+      semester: params.semester || existing?.semester || null,
+      academic_school: nextSchool,
       id_card_url: params.idCardStoragePath,
       verification_method: "combined_id_card",
       admission_year: parsedId.admissionYearLabel ?? existing?.admission_year ?? null,
@@ -610,6 +670,8 @@ export async function submitIdCardVerification(params: {
     _student_id: normalizedId || null,
     _department: params.department || null,
     _batch_year: params.batchYear || null,
+    _semester: params.semester || null,
+    _academic_school: nextSchool,
     _id_card_url: params.idCardStoragePath,
     _verification_method: "combined_id_card",
     _ocr_extracted: params.ocrExtracted ?? null,

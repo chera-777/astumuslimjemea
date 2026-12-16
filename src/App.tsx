@@ -98,13 +98,13 @@ const App = () => (
             <Route path="/calls/group/:callId" element={<ProtectedRoute><CallPage routeKind="group" /></ProtectedRoute>} />
             <Route path="/calls/:mediaType/:callId" element={<ProtectedRoute><CallPage /></ProtectedRoute>} />
             <Route path="/verification" element={<ProtectedRoute><StudentVerificationPage /></ProtectedRoute>} />
-            <Route path="/admin" element={<ProtectedRoute allowedRoles={["admin"]}><Admin /></ProtectedRoute>} />
+            <Route path="/admin" element={<ProtectedRoute allowedRoles={["super_admin", "admin"]}><Admin /></ProtectedRoute>} />
 
             {/* Role-restricted portals */}
             <Route path="/portal/student" element={<ProtectedRoute allowedRoles={studentPortalRoles}><StudentPortal /></ProtectedRoute>} />
-            <Route path="/portal/amirs" element={<ProtectedRoute allowedRoles={["amir", "admin"]}><AmirsPortal /></ProtectedRoute>} />
-            <Route path="/portal/amirs/:sector" element={<ProtectedRoute allowedRoles={["amir", "admin"]}><SectorPortal /></ProtectedRoute>} />
-            <Route path="/portal/committee" element={<ProtectedRoute allowedRoles={["committee", "admin"]}><CommitteePortal /></ProtectedRoute>} />
+            <Route path="/portal/amirs" element={<ProtectedRoute allowedRoles={["super_admin", "amir", "admin"]}><AmirsPortal /></ProtectedRoute>} />
+            <Route path="/portal/amirs/:sector" element={<ProtectedRoute allowedRoles={["super_admin", "amir", "admin"]}><SectorPortal /></ProtectedRoute>} />
+            <Route path="/portal/committee" element={<ProtectedRoute allowedRoles={["super_admin", "committee", "admin"]}><CommitteePortal /></ProtectedRoute>} />
             <Route path="/portal/guest" element={<GuestPortal />} />
 
             <Route path="*" element={<NotFound />} />

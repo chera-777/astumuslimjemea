@@ -1,6 +1,6 @@
 import { LoadingScreen } from "@/components/auth/NatureShell";
 import { useAuth } from "@/contexts/AuthContext";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { portalHome } from "@/lib/portalAccess";
 import { Button } from "@/components/ui/button";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
@@ -12,16 +12,29 @@ interface ProtectedRouteProps {
 
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
   const { user, roles, memberships, isActiveAccount, loading, authError, retryAuth, signOut } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return <LoadingScreen />;
   }
 
+  // In preview mode without backend credentials, student-level pages render directly;
+  // restricted management portals require signing in or completing First-Run Master Super Admin setup.
   if (!isSupabaseConfigured && (!allowedRoles || allowedRoles.length === 0)) {
     return <>{children}</>;
   }
 
-  if (!user) return <Navigate to="/" replace />;
+  if (!user) {
+    if (allowedRoles && allowedRoles.length > 0) {
+      const targetTab = location.pathname.startsWith("/portal/committee")
+        ? "committee"
+        : location.pathname.startsWith("/portal/amirs")
+          ? "amir"
+          : "admin";
+      return <Navigate to={`/?staff=${targetTab}`} replace />;
+    }
+    return <Navigate to="/" replace />;
+  }
 
   if (!isActiveAccount) {
     return (

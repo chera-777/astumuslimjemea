@@ -11,6 +11,11 @@ import {
   type UnitMembershipRecord,
 } from "@/lib/portalRBAC";
 import type { GenderDivision } from "@/lib/portalWorkflows";
+import {
+  PREVIEW_AUTH_CHANGE_EVENT,
+  getPreviewSession,
+  signOutPreview,
+} from "@/lib/previewAuthStore";
 
 export interface Profile {
   id: string;
@@ -22,12 +27,15 @@ export interface Profile {
   university_id: string;
   department: string | null;
   batch_year: string | null;
+  semester?: string | null;
+  academic_school?: string | null;
   student_id: string | null;
   is_cafe_student: boolean;
   profile_photo_url: string | null;
   id_card_url: string | null;
   is_verified: boolean;
   is_active?: boolean;
+  is_super_admin?: boolean;
 }
 
 interface AuthContextType {
@@ -37,6 +45,7 @@ interface AuthContextType {
   roles: string[];
   memberships: UnitMembershipRecord[];
   isActiveAccount: boolean;
+  isSuperAdmin: boolean;
   rbac: RBACContext;
   loading: boolean;
   authError: string | null;
@@ -57,6 +66,7 @@ const AuthContext = createContext<AuthContextType>({
   roles: [],
   memberships: [],
   isActiveAccount: true,
+  isSuperAdmin: false,
   rbac: DEFAULT_RBAC,
   loading: true,
   authError: null,
@@ -129,12 +139,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(() => extractOAuthErrorFromUrl());
 
-  const clearOAuthError = useCallback(() => setOauthError(null), []);
+  const clearOAuthError = useCallback(() => setOAuthError(null), []);
 
   const currentUserId = useRef<string | null>(null);
   const inFlightLoadRef = useRef<{ userId: string; promise: Promise<boolean | undefined> } | null>(null);
 
   const loadUserRecords = useCallback(async (userId: string) => {
+    if (!isSupabaseConfigured) {
+      const preview = getPreviewSession();
+      if (preview) {
+        currentUserId.current = preview.user.id;
+        setUser(preview.user);
+        setSession(preview.session);
+        setProfile(preview.profile);
+        setRoles(preview.roles);
+        setMemberships(preview.memberships);
+      }
+      setAuthError(null);
+      setLoading(false);
+      return true;
+    }
+
     if (inFlightLoadRef.current?.userId === userId) {
       return inFlightLoadRef.current.promise;
     }
@@ -168,8 +193,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return false;
         }
 
+        const baseRoles = roleResult.data?.map((r) => r.role as string) ?? [];
+        const resolvedRoles = loadedProfile?.is_super_admin
+          ? Array.from(new Set(["super_admin", ...baseRoles]))
+          : baseRoles;
+
         setProfile(loadedProfile);
-        setRoles(roleResult.data?.map((r) => r.role) ?? []);
+        setRoles(resolvedRoles);
         if (!membershipResult.error && Array.isArray(membershipResult.data)) {
           setMemberships(
             (membershipResult.data as unknown as RawMembershipRow[]).map(mapMembershipRow)
@@ -196,6 +226,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      await loadUserRecords(user?.id ?? "preview");
+      return;
+    }
     if (user && !(await loadUserRecords(user.id))) {
       throw new Error("Your changes were saved, but your profile could not be refreshed. Please try again.");
     }
@@ -235,11 +269,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     if (!isSupabaseConfigured) {
-      setAuthError(null);
-      setLoading(false);
+      const syncPreview = () => {
+        if (!active) return;
+        const preview = getPreviewSession();
+        if (preview) {
+          currentUserId.current = preview.user.id;
+          setUser(preview.user);
+          setSession(preview.session);
+          setProfile(preview.profile);
+          setRoles(preview.roles);
+          setMemberships(preview.memberships);
+        } else {
+          currentUserId.current = null;
+          setUser(null);
+          setSession(null);
+          setProfile(null);
+          setRoles([]);
+          setMemberships([]);
+        }
+        setAuthError(null);
+        setLoading(false);
+      };
+
+      syncPreview();
+      if (typeof window !== "undefined") {
+        window.addEventListener(PREVIEW_AUTH_CHANGE_EVENT, syncPreview);
+      }
       return () => {
         active = false;
         currentUserId.current = null;
+        if (typeof window !== "undefined") {
+          window.removeEventListener(PREVIEW_AUTH_CHANGE_EVENT, syncPreview);
+        }
       };
     }
 
@@ -280,6 +341,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isSupabaseConfigured) {
       const { error } = await supabase.auth.signOut();
       if (error) throw error;
+    } else {
+      signOutPreview();
     }
     currentUserId.current = null;
     setUser(null);
@@ -298,15 +361,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const isActiveAccount = profile ? profile.is_active !== false : true;
+  const isSuperAdmin = Boolean(profile?.is_super_admin) || roles.includes("super_admin");
   const rbac = useMemo(
     () =>
       buildRBACContext({
         userId: user?.id ?? null,
-        roles: !isSupabaseConfigured && roles.length === 0 ? ["student", "admin", "amir", "committee"] : roles,
+        roles: !isSupabaseConfigured && !user && roles.length === 0 ? ["student"] : roles,
         memberships,
         isActiveAccount,
       }),
-    [user?.id, roles, memberships, isActiveAccount]
+    [user, roles, memberships, isActiveAccount]
   );
 
   return (
@@ -318,6 +382,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         roles,
         memberships,
         isActiveAccount,
+        isSuperAdmin,
         rbac,
         loading,
         authError,

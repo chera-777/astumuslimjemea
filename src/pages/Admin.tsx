@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { SEO } from "@/components/SEO";
 import { PortalHeroBanner } from "@/components/portals/PortalHeroBanner";
-import { supabase } from "@/integrations/supabase/client";
+import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,8 +23,10 @@ import {
   Bell,
   BookOpen,
   CheckCircle2,
+  Crown,
   Flag,
   Globe,
+  LayoutGrid,
   Newspaper,
   ScrollText,
   Search,
@@ -39,8 +41,12 @@ import { AnalyticsDashboard } from "@/components/AnalyticsDashboard";
 import { CommunityManager } from "@/components/admin/CommunityManager";
 import { VerificationManager } from "@/components/admin/VerificationManager";
 import { AdminEcosystemTab } from "@/components/admin/AdminEcosystemTab";
-import { PortalAccountManager } from "@/components/portals/PortalAccountManager";
+import { PortalDirectory } from "@/components/admin/PortalDirectory";
+import { PortalAccountManager, type PortalProvisionPreset } from "@/components/portals/PortalAccountManager";
 import { useAuth } from "@/contexts/AuthContext";
+import { fetchPortalStaffDirectory, PORTAL_DATA_SYNC_EVENT, type StaffDirectoryMember } from "@/lib/portalDataStore";
+import type { PortalDirectoryEntry } from "@/lib/portalDirectory";
+import { hasPreviewSuperAdmin } from "@/lib/previewAuthStore";
 
 type Profile = {
   id: string;
@@ -84,7 +90,7 @@ type RoleRow = { user_id: string; role: string };
 
 const ROLES = ["admin", "amir", "committee", "student", "guest"] as const;
 type AppRole = (typeof ROLES)[number];
-const AMIR_SECTORS = ["Unassigned", "Main Sector", "Academic Sector", "Crowd Sector", "Financial Sector", "Social Sector", "Qira'at Sector"] as const;
+const AMIR_SECTORS = ["Unassigned", "Main Sector", "Qira'at Sector", "Academic Sector", "Financial Sector", "Social Sector"] as const;
 const REPORT_TYPES = ["all", "message", "announcement", "news", "event", "profile"] as const;
 
 const INITIAL_CONTENT_QUEUE: ContentFeedItem[] = [
@@ -93,26 +99,79 @@ const INITIAL_CONTENT_QUEUE: ContentFeedItem[] = [
   { id: "cnt-3", kind: "news", title: "ASTU Freshman Library Orientation Schedule", author: "Academic Sector", status: "published", date: "2026-03-30" },
 ];
 
+type AdminTab =
+  | "directory"
+  | "community"
+  | "verifications"
+  | "users"
+  | "ecosystem"
+  | "reports"
+  | "content"
+  | "audit"
+  | "push"
+  | "analytics";
+
+const VALID_ADMIN_TABS = new Set<AdminTab>([
+  "directory",
+  "community",
+  "verifications",
+  "users",
+  "ecosystem",
+  "reports",
+  "content",
+  "audit",
+  "push",
+  "analytics",
+]);
+
 export default function Admin() {
-  const { user } = useAuth();
+  const { user, roles, isSuperAdmin } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab") as AdminTab | null;
+  const activeTab: AdminTab = tabParam && VALID_ADMIN_TABS.has(tabParam) ? tabParam : "directory";
+
+  const setActiveTab = (nextTab: AdminTab) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("tab", nextTab);
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [rolesByUser, setRolesByUser] = useState<Record<string, string[]>>({});
   const [sectorByUser, setSectorByUser] = useState<Record<string, string>>({});
   const [reports, setReports] = useState<Report[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [staffRoster, setStaffRoster] = useState<StaffDirectoryMember[]>([]);
+  const [hasSuperAdminAccount, setHasSuperAdminAccount] = useState<boolean>(false);
+  const [provisionPreset, setProvisionPreset] = useState<PortalProvisionPreset | null>(null);
   const [contentQueue, setContentQueue] = useState<ContentFeedItem[]>(INITIAL_CONTENT_QUEUE);
   const [reportFilter, setReportFilter] = useState<(typeof REPORT_TYPES)[number]>("all");
   const [auditQuery, setAuditQuery] = useState("");
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
-    const [{ data: profs }, { data: rls }, { data: reps }, { data: aud }] = await Promise.all([
+    if (!isSupabaseConfigured) {
+      const roster = await fetchPortalStaffDirectory();
+      setStaffRoster(roster);
+      setHasSuperAdminAccount(hasPreviewSuperAdmin());
+      setLoading(false);
+      return;
+    }
+
+    const [{ data: profs }, { data: rls }, { data: reps }, { data: aud }, roster, superRes] = await Promise.all([
       supabase.rpc("admin_student_directory"),
       supabase.from("user_roles").select("user_id,role"),
       supabase.from("content_reports").select("*").order("created_at", { ascending: false }).limit(200),
       supabase.from("audit_log").select("*").order("created_at", { ascending: false }).limit(200),
+      fetchPortalStaffDirectory(),
+      (supabase.rpc as unknown as (fn: string) => Promise<{ data: boolean | null }>)("has_super_admin"),
     ]);
     setProfiles((profs as Profile[]) || []);
     const map: Record<string, string[]> = {};
@@ -122,14 +181,28 @@ export default function Admin() {
     setRolesByUser(map);
     setReports((reps as Report[]) || []);
     setAudit((aud as AuditEntry[]) || []);
+    setStaffRoster(roster);
+    setHasSuperAdminAccount(Boolean(superRes?.data) || isSuperAdmin);
     setLoading(false);
-  };
+  }, [isSuperAdmin]);
 
   useEffect(() => {
     void load();
-  }, []);
+    const onSync = () => void fetchPortalStaffDirectory().then(setStaffRoster);
+    if (typeof window !== "undefined") {
+      window.addEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
+    }
+    return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
+      }
+    };
+  }, [load]);
 
   const toggleRole = async (userId: string, role: AppRole) => {
+    if ((rolesByUser[userId] || []).includes("super_admin") && !isSuperAdmin) {
+      return toast.error("Only the Master Super Admin can modify Master Super Admin roles.");
+    }
     const has = (rolesByUser[userId] || []).includes(role);
     if (has) {
       const { error } = await supabase.from("user_roles").delete().eq("user_id", userId).eq("role", role);
@@ -141,6 +214,17 @@ export default function Admin() {
       toast.success(`Granted ${role}`);
     }
     void load();
+  };
+
+  const handleProvisionFromDirectory = (entry: PortalDirectoryEntry) => {
+    if (!entry.portalKind || !entry.unitSlug) return;
+    setProvisionPreset({
+      portalKind: entry.portalKind,
+      unitSlug: entry.unitSlug,
+      division: entry.division === "shared" ? "brothers" : entry.division,
+      requestNonce: Date.now(),
+    });
+    setActiveTab("users");
   };
 
   const assignAmirSector = async (userId: string, fullName: string, sectorName: string) => {
@@ -217,15 +301,15 @@ export default function Admin() {
       <SEO title="Elite Admin Portal — ASTU Muslim Jemea" description="Executive command portal for user RBAC, Amir sectors, verifications, campus policies, and safety moderation." path="/admin" />
       <div className="p-3 md:p-5 max-w-7xl mx-auto space-y-5">
         <PortalHeroBanner
-          portalLabel="Elite Admin Command Center"
-          title="System Governance & Community Operations"
-          subtitle="Full authority over university chapters, RBAC & Amir sector assignments, 14-student group balancing, ID verifications, and campus safety."
-          icon={Shield}
+          portalLabel={isSuperAdmin ? "Master Super Admin · Command Center" : "Elite Admin Command Center"}
+          title="System Governance & All-Portal Oversight"
+          subtitle="Centralized access across all Amir sectors, Committees, and university chapters — inspect any dashboard, provision controlled leadership accounts, and manage campus safety."
+          icon={isSuperAdmin ? Crown : Shield}
           metrics={[
             { label: "Directory Profiles", value: profiles.length, hint: `${verifiedCount} verified` },
+            { label: "Staff Accounts", value: staffRoster.filter((s) => s.is_active).length, hint: "Amirs & Committees" },
             { label: "Open Safety Reports", value: openReportCount, hint: "Moderation queue" },
-            { label: "Audit Events", value: audit.length, hint: "Immutable log" },
-            { label: "Portal Access", value: "All Portals", hint: "Admin · Committee · Amirs" },
+            { label: "Portal Access", value: isSuperAdmin ? "Master" : "All Portals", hint: "Admin · Committee · Amirs" },
           ]}
           actions={
             <>
@@ -252,8 +336,11 @@ export default function Admin() {
           }
         />
 
-        <Tabs defaultValue="community" className="w-full space-y-4">
+        <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as AdminTab)} className="w-full space-y-4">
           <TabsList className="flex flex-wrap h-auto justify-start w-full gap-1 p-1 bg-secondary/60">
+            <TabsTrigger value="directory" className="text-xs py-2 gap-1.5 whitespace-nowrap">
+              <LayoutGrid className="h-3.5 w-3.5" /> Portal Directory
+            </TabsTrigger>
             <TabsTrigger value="community" className="text-xs py-2 gap-1.5 whitespace-nowrap">
               <Users className="h-3.5 w-3.5" /> Groups &amp; Shifts
             </TabsTrigger>
@@ -288,6 +375,15 @@ export default function Admin() {
             </TabsTrigger>
           </TabsList>
 
+          <TabsContent value="directory" className="mt-0">
+            <PortalDirectory
+              roster={staffRoster}
+              isSuperAdmin={isSuperAdmin || roles.includes("super_admin")}
+              isAdmin={roles.includes("admin") || isSuperAdmin}
+              hasSuperAdminAccount={hasSuperAdminAccount}
+              onProvisionPortal={handleProvisionFromDirectory}
+            />
+          </TabsContent>
           <TabsContent value="community" className="mt-0"><CommunityManager /></TabsContent>
           <TabsContent value="verifications" className="mt-0"><VerificationManager /></TabsContent>
           <TabsContent value="ecosystem" className="mt-0"><AdminEcosystemTab /></TabsContent>
@@ -300,11 +396,13 @@ export default function Admin() {
                 portalKind="amir_sector"
                 title="Amir Portal Accounts (General Amir & Sectors)"
                 subtitle="Create, assign, deactivate, or issue recovery links for General Amir, Sector Leaders, Deputies, and teams."
+                externalCreatePreset={provisionPreset?.portalKind === "amir_sector" ? provisionPreset : null}
               />
               <PortalAccountManager
                 portalKind="committee"
                 title="Committee Portal Accounts"
                 subtitle="Provision Election, Khadim, and Grievance Committee leaders, deputies, and officers."
+                externalCreatePreset={provisionPreset?.portalKind === "committee" ? provisionPreset : null}
               />
             </div>
 

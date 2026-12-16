@@ -7,7 +7,7 @@ export function portalHome(
   roles: readonly string[],
   memberships: readonly UnitMembershipRecord[] = []
 ): string {
-  if (roles.includes("admin")) return "/admin";
+  if (roles.includes("super_admin") || roles.includes("admin")) return "/admin";
   if (roles.includes("committee")) return "/portal/committee";
   if (roles.includes("amir")) {
     const activeAmirUnits = memberships.filter(
@@ -32,8 +32,8 @@ export function canSignInToPortal(
   options?: { isActiveAccount?: boolean }
 ): boolean {
   if (options?.isActiveAccount === false) return false;
-  if (roles.includes("admin")) return true;
+  if (roles.includes("super_admin") || roles.includes("admin")) return true;
   return roles.includes(portal);
 }
 
-export const studentPortalRoles = ["student", "admin", "amir", "committee"];
+export const studentPortalRoles = ["student", "super_admin", "admin", "amir", "committee"];

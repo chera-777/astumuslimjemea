@@ -340,19 +340,44 @@ export function buildSidebarConfig(
   let items = STUDENT_ITEMS;
   let portalLabel = "Student Portal";
 
-  if (roles.includes("admin")) {
+  if (roles.includes("super_admin") || roles.includes("admin")) {
+    const isMaster = roles.includes("super_admin");
     items = [
       {
-        title: "Dashboard",
+        title: "Portal Directory",
         url: "/admin",
         icon: "shield",
         section: "overview",
-        subtitle: "Console & moderation",
-        keywords: ["admin", "console", "home"],
+        subtitle: isMaster ? "Master Super Admin" : "All portals & roles",
+        keywords: ["admin", "super admin", "directory", "portals"],
+      },
+      {
+        title: "Admin Console",
+        url: "/admin?tab=community",
+        icon: "users",
+        section: "overview",
+        subtitle: "Groups, shifts & users",
+        keywords: ["admin", "console", "moderation", "groups"],
+      },
+      {
+        title: "Amirs' Portal",
+        url: "/portal/amirs",
+        icon: "shield-check",
+        section: "overview",
+        subtitle: "Brothers & Sisters sectors",
+        keywords: ["amir", "sectors", "qiraat", "academic"],
+      },
+      {
+        title: "Committee Desk",
+        url: "/portal/committee",
+        icon: "vote",
+        section: "overview",
+        subtitle: "Elections & Khadims",
+        keywords: ["committee", "elections", "khadim", "grievance"],
       },
       ...STUDENT_ITEMS.filter((item) => item.title !== "Home"),
     ];
-    portalLabel = "Admin Portal";
+    portalLabel = isMaster ? "Master Super Admin" : "Admin Portal";
   } else if (roles.includes("committee")) {
     const activeCommittees = memberships.filter(
       (m) => m.portalKind === "committee" && m.isActive
@@ -390,7 +415,7 @@ export function buildSidebarConfig(
   }
 
   const hasStaffRole = roles.some((role) =>
-    ["admin", "amir", "committee"].includes(role)
+    ["super_admin", "admin", "amir", "committee"].includes(role)
   );
 
   return {
@@ -426,9 +451,11 @@ export function filterSidebarSections(
 
 export function isSidebarItemActive(pathname: string, itemUrl: string): boolean {
   const base = itemUrl.split("?")[0].split("#")[0];
-  if (pathname === base) return true;
+  if (pathname === base) {
+    return itemUrl === "/admin?tab=community" ? false : true;
+  }
   if (
-    ["/portal/student", "/portal/amirs", "/portal/committee", "/portal/guest"].includes(
+    ["/admin", "/portal/student", "/portal/amirs", "/portal/committee", "/portal/guest"].includes(
       base
     )
   ) {

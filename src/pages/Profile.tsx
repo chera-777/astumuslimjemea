@@ -128,8 +128,18 @@ const Profile = () => {
   const initials = displayName.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase();
   const totalDonated = donations.reduce((s, d) => s + Number(d.amount || 0), 0);
   const completionPct = profileCompletion(authProfile);
-  const primaryRole = portalHome(roles) === "/admin" ? "admin" : portalHome(roles) === "/portal/committee" ? "committee" : portalHome(roles) === "/portal/amirs" ? "amir" : roles.includes("student") ? "student" : "guest";
-  const role = primaryRole.charAt(0).toUpperCase() + primaryRole.slice(1);
+  const primaryRole = roles.includes("super_admin")
+    ? "Master Super Admin"
+    : portalHome(roles) === "/admin"
+      ? "Admin"
+      : portalHome(roles) === "/portal/committee"
+        ? "Committee"
+        : portalHome(roles) === "/portal/amirs"
+          ? "Amir"
+          : roles.includes("student")
+            ? "Student"
+            : "Guest";
+  const role = primaryRole;
   const joinedDate = user?.created_at ? new Date(user.created_at).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : "—";
 
   return (
@@ -267,8 +277,10 @@ const Profile = () => {
                   {[
                     { icon: GraduationCap, label: "Student ID", value: authProfile?.student_id || "Not set" },
                     { icon: Building, label: "University", value: universityName },
-                    { icon: GraduationCap, label: "Department", value: authProfile?.department || "Not set" },
                     { icon: User, label: "Batch Year", value: authProfile?.batch_year || "Not set" },
+                    ...(authProfile?.semester ? [{ icon: Calendar, label: "Semester", value: authProfile.semester }] : []),
+                    ...(authProfile?.academic_school ? [{ icon: Building, label: "School", value: authProfile.academic_school }] : []),
+                    { icon: GraduationCap, label: "Department", value: authProfile?.department || "Not set" },
                     { icon: Shield, label: "Role", value: role },
                   ].map((item) => (
                     <div key={item.label} className="leaf-profile-details flex items-center gap-3 py-3">

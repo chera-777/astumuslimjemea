@@ -179,9 +179,13 @@ export function buildRBACContext(params: {
   };
 }
 
+export function isMasterSuperAdmin(ctx: RBACContext): boolean {
+  return ctx.isActiveAccount && ctx.roles.includes("super_admin");
+}
+
 export function isGeneralAmirUser(ctx: RBACContext): boolean {
   if (!ctx.isActiveAccount) return false;
-  if (ctx.roles.includes("admin")) return true;
+  if (ctx.roles.includes("super_admin") || ctx.roles.includes("admin")) return true;
   const amirMemberships = ctx.memberships.filter((m) => m.portalKind === "amir_sector" && m.isActive);
   if (amirMemberships.some((m) => m.positionRole === "general_amir")) {
     return true;
@@ -197,7 +201,7 @@ export function hasUnitAccess(
   division?: GenderDivision
 ): boolean {
   if (!ctx.isActiveAccount) return false;
-  if (ctx.roles.includes("admin")) return true;
+  if (ctx.roles.includes("super_admin") || ctx.roles.includes("admin")) return true;
   if (portalKind === "amir_sector" && isGeneralAmirUser(ctx)) return true;
 
   const targetSlug = normalizeUnitSlug(unitSlug);
@@ -223,7 +227,7 @@ export function hasUnitPermission(
   division?: GenderDivision
 ): boolean {
   if (!hasUnitAccess(ctx, portalKind, unitSlug, division)) return false;
-  if (ctx.roles.includes("admin")) return true;
+  if (ctx.roles.includes("super_admin") || ctx.roles.includes("admin")) return true;
   if (portalKind === "amir_sector" && isGeneralAmirUser(ctx)) return true;
 
   const targetSlug = normalizeUnitSlug(unitSlug);
@@ -247,7 +251,7 @@ export function canManageUnitTeam(
   division?: GenderDivision
 ): boolean {
   if (!ctx.isActiveAccount) return false;
-  if (ctx.roles.includes("admin")) return true;
+  if (ctx.roles.includes("super_admin") || ctx.roles.includes("admin")) return true;
   if (portalKind === "amir_sector" && isGeneralAmirUser(ctx)) return true;
   return hasUnitPermission(ctx, portalKind, unitSlug, "manage_team", division);
 }
@@ -258,7 +262,7 @@ export function canAppointLeadershipTier(
   targetRole: PositionRole
 ): boolean {
   if (!ctx.isActiveAccount) return false;
-  if (ctx.roles.includes("admin")) return true;
+  if (ctx.roles.includes("super_admin") || ctx.roles.includes("admin")) return true;
   if (portalKind === "amir_sector" && isGeneralAmirUser(ctx)) {
     return targetRole !== "general_amir";
   }
@@ -267,7 +271,7 @@ export function canAppointLeadershipTier(
 
 export function getAccessibleUnitSlugs(ctx: RBACContext, portalKind: PortalKind): string[] | "all" {
   if (!ctx.isActiveAccount) return [];
-  if (ctx.roles.includes("admin")) return "all";
+  if (ctx.roles.includes("super_admin") || ctx.roles.includes("admin")) return "all";
   if (portalKind === "amir_sector" && isGeneralAmirUser(ctx)) return "all";
 
   const relevant = ctx.memberships.filter((m) => m.portalKind === portalKind && m.isActive);
@@ -280,8 +284,8 @@ export function getAccessibleUnitSlugs(ctx: RBACContext, portalKind: PortalKind)
 
 export const PRIMARY_AMIR_SECTORS = [
   "main",
+  "qiraat",
   "academic",
-  "crowd",
   "financial",
   "social",
 ] as const;

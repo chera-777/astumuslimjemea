@@ -42,7 +42,6 @@ import {
   Newspaper,
   Plus,
   Search,
-  Shield,
   Star,
   Users,
   type LucideIcon,
@@ -93,26 +92,24 @@ import { cn } from "@/lib/utils";
 
 const SECTOR_ICONS: Record<AmirSectorKey, LucideIcon> = {
   main: Star,
+  qiraat: BookOpen,
   academic: GraduationCap,
-  crowd: Shield,
   financial: DollarSign,
   social: Users,
-  qiraat: BookOpen,
 };
 
 const ALL_SECTORS: { key: AmirSectorKey; label: string }[] = [
   { key: "main", label: "Main" },
+  { key: "qiraat", label: "Qira'at" },
   { key: "academic", label: "Academic" },
-  { key: "crowd", label: "Crowd" },
   { key: "financial", label: "Financial" },
   { key: "social", label: "Social" },
-  { key: "qiraat", label: "Qira'at" },
 ];
 
 export default function SectorPortal() {
   const { sector } = useParams<{ sector: string }>();
   const navigate = useNavigate();
-  const { user, profile, rbac } = useAuth();
+  const { user, profile, roles, rbac, isSuperAdmin } = useAuth();
   const uniId = profile?.university_id || "astu";
 
   const base = resolveAmirSector(sector);
@@ -120,6 +117,7 @@ export default function SectorPortal() {
   const SectorIcon = SECTOR_ICONS[base.key];
 
   const isGenAmir = isGeneralAmirUser(rbac);
+  const canReturnToDirectory = isSuperAdmin || roles.includes("admin");
   const canAccessThisSector = hasUnitAccess(rbac, "amir_sector", unitSlug, base.division);
   const canManagePrograms = hasUnitPermission(rbac, "amir_sector", unitSlug, "manage_programs", base.division);
   const canPublish = hasUnitPermission(rbac, "amir_sector", unitSlug, "publish_content", base.division);
@@ -449,11 +447,20 @@ export default function SectorPortal() {
       <div className="w-full max-w-6xl mx-auto p-3 md:p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {isGenAmir ? (
-            <Button asChild variant="outline" size="sm" className="h-8 text-xs gap-1.5">
-              <Link to="/portal/amirs">
-                <ArrowLeft className="h-3.5 w-3.5" /> General Amir Hub
-              </Link>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {canReturnToDirectory && (
+                <Button asChild variant="outline" size="sm" className="h-8 text-xs gap-1.5">
+                  <Link to="/admin?tab=directory">
+                    <ArrowLeft className="h-3.5 w-3.5" /> Portal Directory
+                  </Link>
+                </Button>
+              )}
+              <Button asChild variant="outline" size="sm" className="h-8 text-xs gap-1.5">
+                <Link to="/portal/amirs">
+                  <ArrowLeft className="h-3.5 w-3.5" /> General Amir Hub
+                </Link>
+              </Button>
+            </div>
           ) : (
             <span className="font-body text-xs font-medium text-muted-foreground">
               Assigned Sector Workspace
@@ -925,52 +932,6 @@ export default function SectorPortal() {
                 <Card className="border border-border bg-card">
                   <CardHeader className="pb-2">
                     <CardTitle className="font-display text-base">Recent Campus News ({newsItems.length})</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2 max-h-[340px] overflow-y-auto">
-                    {newsItems.slice(0, 6).map((n) => (
-                      <div key={n.id} className="rounded-lg border border-border p-2.5">
-                        <p className="text-xs font-semibold">{n.title}</p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{n.summary}</p>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </div>
-            )}
-
-            {base.key === "crowd" && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <Card className="border border-border bg-card">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="font-display text-base flex items-center gap-2">
-                      <Shield className="h-4 w-4 text-primary" /> Dispatch Masjid &amp; Event Crowd Logistics
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <form onSubmit={handlePublishSectorNews} className="space-y-3">
-                      <Input
-                        required
-                        value={newsForm.title}
-                        onChange={(e) => setNewsForm((p) => ({ ...p, title: e.target.value }))}
-                        placeholder="e.g. Jumu'ah Wing Entry & Iftar Hall Flow"
-                      />
-                      <Textarea
-                        required
-                        rows={3}
-                        value={newsForm.summary}
-                        onChange={(e) => setNewsForm((p) => ({ ...p, summary: e.target.value }))}
-                        placeholder="Steward gate assignments, capacity guidance, and schedule..."
-                      />
-                      <Button type="submit" disabled={!canPublish && !canManagePrograms} className="w-full h-9 text-xs">
-                        Publish Mobilization &amp; Crowd Notice
-                      </Button>
-                    </form>
-                  </CardContent>
-                </Card>
-
-                <Card className="border border-border bg-card">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="font-display text-base">Active Crowd &amp; Hall Notices ({newsItems.length})</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2 max-h-[340px] overflow-y-auto">
                     {newsItems.slice(0, 6).map((n) => (

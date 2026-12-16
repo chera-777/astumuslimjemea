@@ -9,6 +9,8 @@ export type VerificationStatus =
 
 export type VerificationMethod = "name_lookup" | "combined_id_card" | "admin_review";
 
+export type ActiveVerificationMethodOption = "automated_lookup" | "id_card_upload";
+
 export interface PortalCandidateRecord {
   officialFullName: string;
   department: string;
@@ -69,6 +71,23 @@ export const VERIFICATION_WORKFLOW_STEPS = [
   { id: "id_card", label: "ID Card Check" },
   { id: "verified", label: "Verified" },
 ] as const;
+
+export const VERIFICATION_STEPS_BY_METHOD: Record<
+  ActiveVerificationMethodOption,
+  readonly { id: string; label: string }[]
+> = {
+  automated_lookup: [
+    { id: "details", label: "Student Details" },
+    { id: "lookup", label: "Enrollment Check" },
+    { id: "verified", label: "Verified" },
+  ],
+  id_card_upload: [
+    { id: "details", label: "Student Details" },
+    { id: "id_card", label: "ID Card Upload" },
+    { id: "review", label: "Admin Review" },
+    { id: "verified", label: "Verified" },
+  ],
+};
 
 const HONORIFIC_TOKENS = new Set(["mr", "ms", "mrs", "dr", "eng", "ustaz", "brother", "sister"]);
 
@@ -209,7 +228,124 @@ export function validateAstuStudentId(rawId: string): ParsedStudentId {
   };
 }
 
-export function getVerificationProgress(status: VerificationStatus): VerificationProgress {
+export function getVerificationProgress(
+  status: VerificationStatus,
+  activeMethod?: ActiveVerificationMethodOption
+): VerificationProgress {
+  if (activeMethod === "automated_lookup") {
+    switch (status) {
+      case "automatically_verified":
+      case "verified":
+        return {
+          stepIndex: 2,
+          percent: 100,
+          isVerified: true,
+          needsAdditionalId: false,
+          isPendingReview: false,
+          isRejected: false,
+        };
+      case "pending_admin_review":
+        return {
+          stepIndex: 2,
+          percent: 75,
+          isVerified: false,
+          needsAdditionalId: false,
+          isPendingReview: true,
+          isRejected: false,
+        };
+      case "additional_identification_required":
+        return {
+          stepIndex: 1,
+          percent: 25,
+          isVerified: false,
+          needsAdditionalId: true,
+          isPendingReview: false,
+          isRejected: false,
+        };
+      case "rejected":
+        return {
+          stepIndex: 1,
+          percent: 25,
+          isVerified: false,
+          needsAdditionalId: true,
+          isPendingReview: false,
+          isRejected: true,
+        };
+      case "pending_automated":
+        return {
+          stepIndex: 1,
+          percent: 50,
+          isVerified: false,
+          needsAdditionalId: false,
+          isPendingReview: false,
+          isRejected: false,
+        };
+      case "unverified":
+      default:
+        return {
+          stepIndex: 0,
+          percent: 0,
+          isVerified: false,
+          needsAdditionalId: false,
+          isPendingReview: false,
+          isRejected: false,
+        };
+    }
+  }
+
+  if (activeMethod === "id_card_upload") {
+    switch (status) {
+      case "automatically_verified":
+      case "verified":
+        return {
+          stepIndex: 3,
+          percent: 100,
+          isVerified: true,
+          needsAdditionalId: false,
+          isPendingReview: false,
+          isRejected: false,
+        };
+      case "pending_admin_review":
+        return {
+          stepIndex: 2,
+          percent: 75,
+          isVerified: false,
+          needsAdditionalId: false,
+          isPendingReview: true,
+          isRejected: false,
+        };
+      case "rejected":
+        return {
+          stepIndex: 1,
+          percent: 40,
+          isVerified: false,
+          needsAdditionalId: true,
+          isPendingReview: false,
+          isRejected: true,
+        };
+      case "additional_identification_required":
+        return {
+          stepIndex: 0,
+          percent: 25,
+          isVerified: false,
+          needsAdditionalId: true,
+          isPendingReview: false,
+          isRejected: false,
+        };
+      case "pending_automated":
+      case "unverified":
+      default:
+        return {
+          stepIndex: 0,
+          percent: 25,
+          isVerified: false,
+          needsAdditionalId: false,
+          isPendingReview: false,
+          isRejected: false,
+        };
+    }
+  }
+
   switch (status) {
     case "automatically_verified":
     case "verified":
