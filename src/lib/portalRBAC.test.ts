@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALL_AMIR_SECTORS,
   MAX_AMIR_LEADERSHIP_ACCOUNTS,
   PRIMARY_AMIR_LEADERSHIP_ACCOUNTS,
   PRIMARY_AMIR_SECTORS,
@@ -169,6 +170,15 @@ describe("Hierarchical Amir & Committee RBAC engine", () => {
 
   it("keeps Committee and Amir portals separated cleanly and enforces 10->15 Amir & 5 Committee quotas", () => {
     expect([...PRIMARY_AMIR_SECTORS]).toEqual(["main", "qiraat", "academic", "financial", "social"]);
+    expect([...ALL_AMIR_SECTORS]).toEqual([
+      "main",
+      "qiraat",
+      "academic",
+      "financial",
+      "social",
+      "dawah",
+      "tarbiyah",
+    ]);
     expect(PRIMARY_AMIR_LEADERSHIP_ACCOUNTS).toBe(10);
     expect(MAX_AMIR_LEADERSHIP_ACCOUNTS).toBe(15);
     expect(PRIMARY_COMMITTEE_ACCOUNTS).toBe(5);
@@ -260,5 +270,18 @@ describe("Hierarchical Amir & Committee RBAC engine", () => {
     expect(canSignInToPortal(["super_admin"], "amir", { isActiveAccount: true })).toBe(true);
     expect(canSignInToPortal(["super_admin"], "committee", { isActiveAccount: true })).toBe(true);
     expect(portalHome(["super_admin", "admin"])).toBe("/admin");
+    expect(
+      portalHome(
+        ["committee"],
+        [
+          makeMembership({
+            unitId: "unit-audit",
+            unitSlug: "audit",
+            portalKind: "committee",
+            division: "both",
+          }),
+        ]
+      )
+    ).toBe("/portal/committee?unit=audit");
   });
 });

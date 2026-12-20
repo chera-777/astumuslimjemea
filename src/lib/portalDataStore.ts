@@ -2,6 +2,7 @@ import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import type { GenderDivision } from "@/lib/portalWorkflows";
 import type { PermissionMap, PortalKind, PositionRole } from "@/lib/portalRBAC";
+import { readPreviewAccounts } from "@/lib/previewAuthStore";
 
 export const PORTAL_DATA_SYNC_EVENT = "astu:portal-data-sync";
 
@@ -73,9 +74,13 @@ const DEFAULT_UNITS: Omit<PortalUnitRecord, "university_id">[] = [
   { id: "unit-academic", portal_kind: "amir_sector", slug: "academic", name: "Academic Sector", description: "Senior-freshman tutoring clinics, study materials, exam calendars, and mentorship.", division_scope: "parallel", is_active: true, sort_order: 3 },
   { id: "unit-financial", portal_kind: "amir_sector", slug: "financial", name: "Financial Sector", description: "Sadaqah & Zakat campaigns, meal card stipends, scholarships, and open financial ledger.", division_scope: "parallel", is_active: true, sort_order: 4 },
   { id: "unit-social", portal_kind: "amir_sector", slug: "social", name: "Social Sector", description: "Halal social gatherings, lost-and-found recovery, dorm welfare, and peer well-being.", division_scope: "parallel", is_active: true, sort_order: 5 },
+  { id: "unit-dawah", portal_kind: "amir_sector", slug: "dawah", name: "Da'wah & Outreach Sector", description: "Campus da'wah campaigns, new-Muslim care, mosque halqas, and inter-campus outreach.", division_scope: "parallel", is_active: true, sort_order: 6 },
+  { id: "unit-tarbiyah", portal_kind: "amir_sector", slug: "tarbiyah", name: "Tarbiyah & Media Sector", description: "Character mentoring circles, campus media publishing, ethics workshops, and digital storytelling.", division_scope: "parallel", is_active: true, sort_order: 7 },
   { id: "unit-election", portal_kind: "committee", slug: "election", name: "Election & Shura Committee", description: "Annual sector nominations, verified anonymous balloting, vote tallying, and council resolutions.", division_scope: "parallel", is_active: true, sort_order: 1 },
   { id: "unit-khadim", portal_kind: "committee", slug: "khadim", name: "Khadim Service Committee", description: "Ramadan and regular volunteer approvals, randomized fair scheduling, and meal hall coordination.", division_scope: "parallel", is_active: true, sort_order: 2 },
   { id: "unit-welfare", portal_kind: "committee", slug: "welfare", name: "Grievance & Oversight Committee", description: "Confidential grievance resolution, halal privacy compliance, and sector audit sign-offs.", division_scope: "parallel", is_active: true, sort_order: 3 },
+  { id: "unit-audit", portal_kind: "committee", slug: "audit", name: "Shura Audit & Compliance Committee", description: "Independent ledger inspection, subsidy auditing, and cross-sector policy compliance checks.", division_scope: "parallel", is_active: true, sort_order: 4 },
+  { id: "unit-ethics", portal_kind: "committee", slug: "ethics", name: "Ethics & Arbitration Committee", description: "Conflict mediation, leadership code-of-conduct review, and campus harmony arbitration.", division_scope: "parallel", is_active: true, sort_order: 5 },
 ];
 
 export async function fetchPortalUnits(universityId?: string | null): Promise<PortalUnitRecord[]> {
@@ -160,6 +165,87 @@ export async function fetchPortalStaffDirectory(): Promise<StaffDirectoryMember[
     }
   }
   return readLocal<StaffDirectoryMember[]>(LOCAL_STAFF_CACHE_KEY, []);
+}
+
+export interface PortalInitStatusRow {
+  portal_kind: "amir_sector" | "committee" | "super_admin";
+  unit_slug: string;
+  division: string;
+  position_role: string;
+  active_count: number;
+  inactive_count: number;
+  signed_in_count: number;
+}
+
+export async function fetchPortalInitializationStatus(): Promise<{
+  rows: PortalInitStatusRow[];
+  rpcAvailable: boolean;
+}> {
+  if (isSupabaseConfigured) {
+    const { data, error } = await untypedSupabase.rpc("portal_initialization_status");
+    if (!error && Array.isArray(data)) {
+      return {
+        rpcAvailable: true,
+        rows: data.map((r: Record<string, unknown>) => ({
+          portal_kind: r.portal_kind as PortalInitStatusRow["portal_kind"],
+          unit_slug: String(r.unit_slug ?? ""),
+          division: String(r.division ?? "brothers"),
+          position_role: String(r.position_role ?? "member"),
+          active_count: Number(r.active_count ?? 0),
+          inactive_count: Number(r.inactive_count ?? 0),
+          signed_in_count: Number(r.signed_in_count ?? 0),
+        })),
+      };
+    }
+    return { rows: [], rpcAvailable: false };
+  }
+
+  const accounts = readPreviewAccounts();
+  const map = new Map<string, PortalInitStatusRow>();
+
+  for (const acc of accounts) {
+    if (acc.isSuperAdmin) {
+      const k = "super_admin|master-super-admin|both|super_admin";
+      const cur = map.get(k) ?? {
+        portal_kind: "super_admin",
+        unit_slug: "master-super-admin",
+        division: "both",
+        position_role: "super_admin",
+        active_count: 0,
+        inactive_count: 0,
+        signed_in_count: 0,
+      };
+      if (acc.isActive) {
+        cur.active_count += 1;
+        if (acc.hasSignedIn !== false) cur.signed_in_count += 1;
+      } else {
+        cur.inactive_count += 1;
+      }
+      map.set(k, cur);
+    }
+
+    for (const m of acc.memberships) {
+      const k = `${m.portalKind}|${m.unitSlug}|${m.division}|${m.positionRole}`;
+      const cur = map.get(k) ?? {
+        portal_kind: m.portalKind,
+        unit_slug: m.unitSlug,
+        division: m.division,
+        position_role: m.positionRole,
+        active_count: 0,
+        inactive_count: 0,
+        signed_in_count: 0,
+      };
+      if (m.isActive && acc.isActive) {
+        cur.active_count += 1;
+        if (acc.hasSignedIn) cur.signed_in_count += 1;
+      } else {
+        cur.inactive_count += 1;
+      }
+      map.set(k, cur);
+    }
+  }
+
+  return { rows: Array.from(map.values()), rpcAvailable: true };
 }
 
 // ============================================================================

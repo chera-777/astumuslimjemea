@@ -290,6 +290,16 @@ export const PRIMARY_AMIR_SECTORS = [
   "social",
 ] as const;
 
+export const ALL_AMIR_SECTORS = [
+  "main",
+  "qiraat",
+  "academic",
+  "financial",
+  "social",
+  "dawah",
+  "tarbiyah",
+] as const;
+
 export const PRIMARY_AMIR_LEADERSHIP_ACCOUNTS = 10; // 5 sectors x (General Amir + Deputy Amir)
 export const MAX_AMIR_LEADERSHIP_ACCOUNTS = 15; // Expandable up to 15 leadership accounts
 export const PRIMARY_COMMITTEE_ACCOUNTS = 5; // Cleanly separated Committee accounts

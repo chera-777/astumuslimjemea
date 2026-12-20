@@ -8,10 +8,10 @@ ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS deactivated_by UUID REFERENCES auth.users(id);
 
--- 2. Dynamic Portal Units (Amir Sectors + Committee Units; extensible 5-6+ units)
+-- 2. Dynamic Portal Units (Amir Sectors + Committee Units; extensible 5-7+ units)
 CREATE TABLE IF NOT EXISTS public.portal_units (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID NOT NULL REFERENCES public.universities(id),
   portal_kind TEXT NOT NULL CHECK (portal_kind IN ('amir_sector', 'committee')),
   slug TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -21,26 +21,36 @@ CREATE TABLE IF NOT EXISTS public.portal_units (
   sort_order INTEGER NOT NULL DEFAULT 10,
   created_by UUID REFERENCES auth.users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (university_id, portal_kind, slug)
 );
 
--- Seed default 5 Amir sectors + 3 Committee units for ASTU
+-- Seed default Amir sectors + Committee units for ASTU using its universities UUID
 INSERT INTO public.portal_units (university_id, portal_kind, slug, name, description, sort_order)
-VALUES
-  ('astu', 'amir_sector', 'main', 'Main Sector', 'Overall leadership, cross-sector coordination, university liaison, and community vision.', 1),
-  ('astu', 'amir_sector', 'qiraat', 'Qira''at Sector', 'Qur''an recitation circles, tajweed coaching, hifz competitions, and Zikr challenges.', 2),
-  ('astu', 'amir_sector', 'academic', 'Academic Sector', 'Senior-freshman tutoring schedules, study materials, exam calendars, and mentoring.', 3),
-  ('astu', 'amir_sector', 'financial', 'Financial Sector', 'Sadaqah & Zakat campaigns, meal card subsidies, scholarships, and open financial ledger.', 4),
-  ('astu', 'amir_sector', 'social', 'Social Sector', 'Halal social events, lost-and-found recovery, dorm welfare, and peer well-being.', 5),
-  ('astu', 'committee', 'election', 'Election & Shura Committee', 'Annual sector nominations, verified anonymous balloting, vote tallying, and council resolutions.', 1),
-  ('astu', 'committee', 'khadim', 'Khadim Service Committee', 'Ramadan & regular volunteer approvals, fair randomized shift generation, and dining hall coordination.', 2),
-  ('astu', 'committee', 'welfare', 'Grievance & Oversight Committee', 'Confidential grievance intake, halal privacy audits, and sector report sign-offs.', 3)
+SELECT u.id, v.portal_kind, v.slug, v.name, v.description, v.sort_order
+FROM public.universities u
+CROSS JOIN (
+  VALUES
+    ('amir_sector', 'main', 'Main Sector', 'Overall leadership, cross-sector coordination, university liaison, and community vision.', 1),
+    ('amir_sector', 'qiraat', 'Qira''at Sector', 'Qur''an recitation circles, tajweed coaching, hifz competitions, and Zikr challenges.', 2),
+    ('amir_sector', 'academic', 'Academic Sector', 'Senior-freshman tutoring schedules, study materials, exam calendars, and mentoring.', 3),
+    ('amir_sector', 'financial', 'Financial Sector', 'Sadaqah & Zakat campaigns, meal card subsidies, scholarships, and open financial ledger.', 4),
+    ('amir_sector', 'social', 'Social Sector', 'Halal social events, lost-and-found recovery, dorm welfare, and peer well-being.', 5),
+    ('amir_sector', 'dawah', 'Da''wah & Outreach Sector', 'Campus da''wah campaigns, new-Muslim care, mosque halqas, and inter-campus outreach.', 6),
+    ('amir_sector', 'tarbiyah', 'Tarbiyah & Media Sector', 'Character mentoring circles, campus media publishing, ethics workshops, and digital storytelling.', 7),
+    ('committee', 'election', 'Election & Shura Committee', 'Annual sector nominations, verified anonymous balloting, vote tallying, and council resolutions.', 1),
+    ('committee', 'khadim', 'Khadim Service Committee', 'Ramadan & regular volunteer approvals, fair randomized shift generation, and dining hall coordination.', 2),
+    ('committee', 'welfare', 'Grievance & Oversight Committee', 'Confidential grievance intake, halal privacy audits, and sector report sign-offs.', 3),
+    ('committee', 'audit', 'Shura Audit & Compliance Committee', 'Independent ledger inspection, subsidy auditing, and cross-sector policy compliance checks.', 4),
+    ('committee', 'ethics', 'Ethics & Arbitration Committee', 'Conflict mediation, leadership code-of-conduct review, and campus harmony arbitration.', 5)
+) AS v(portal_kind, slug, name, description, sort_order)
+WHERE u.short_name = 'ASTU'
 ON CONFLICT (university_id, portal_kind, slug) DO NOTHING;
 
 -- 3. Hierarchical Unit Memberships
 CREATE TABLE IF NOT EXISTS public.unit_memberships (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID NOT NULL REFERENCES public.universities(id),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   unit_id UUID NOT NULL REFERENCES public.portal_units(id) ON DELETE CASCADE,
   portal_kind TEXT NOT NULL CHECK (portal_kind IN ('amir_sector', 'committee')),
@@ -79,7 +89,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_active_deputy_leader_per_unit
 -- 4. Sector Directives & Submitted Reports (General Amir <-> Sectors <-> Committee Oversight)
 CREATE TABLE IF NOT EXISTS public.sector_directives (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID REFERENCES public.universities(id),
   sector_slug TEXT NOT NULL,
   division TEXT NOT NULL DEFAULT 'brothers',
   title TEXT NOT NULL,
@@ -93,7 +103,7 @@ CREATE TABLE IF NOT EXISTS public.sector_directives (
 
 CREATE TABLE IF NOT EXISTS public.sector_reports (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID REFERENCES public.universities(id),
   sector_slug TEXT NOT NULL,
   division TEXT NOT NULL DEFAULT 'brothers',
   title TEXT NOT NULL,
@@ -109,7 +119,7 @@ CREATE TABLE IF NOT EXISTS public.sector_reports (
 -- 5. Sector Operations Tables Synced to Student Portal
 CREATE TABLE IF NOT EXISTS public.academic_programs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID REFERENCES public.universities(id),
   kind TEXT NOT NULL CHECK (kind IN ('tutoring', 'material', 'exam', 'mentor')),
   division TEXT NOT NULL DEFAULT 'both' CHECK (division IN ('brothers', 'sisters', 'both')),
   title TEXT NOT NULL,
@@ -128,7 +138,7 @@ CREATE TABLE IF NOT EXISTS public.academic_programs (
 
 CREATE TABLE IF NOT EXISTS public.islamic_resources_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID REFERENCES public.universities(id),
   kind TEXT NOT NULL CHECK (kind IN ('kitab', 'video', 'challenge', 'tajweed_session')),
   division TEXT NOT NULL DEFAULT 'both',
   title TEXT NOT NULL,
@@ -146,7 +156,7 @@ CREATE TABLE IF NOT EXISTS public.islamic_resources_items (
 
 CREATE TABLE IF NOT EXISTS public.financial_campaigns (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID REFERENCES public.universities(id),
   slug TEXT NOT NULL,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
@@ -160,7 +170,7 @@ CREATE TABLE IF NOT EXISTS public.financial_campaigns (
 
 CREATE TABLE IF NOT EXISTS public.financial_ledger_entries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID REFERENCES public.universities(id),
   campaign_slug TEXT NOT NULL DEFAULT 'general',
   entry_type TEXT NOT NULL CHECK (entry_type IN ('disbursement', 'meal_card_aid', 'scholarship', 'receipt')),
   title TEXT NOT NULL,
@@ -173,7 +183,7 @@ CREATE TABLE IF NOT EXISTS public.financial_ledger_entries (
 
 CREATE TABLE IF NOT EXISTS public.welfare_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID REFERENCES public.universities(id),
   kind TEXT NOT NULL CHECK (kind IN ('lost_found', 'welfare_program', 'halal_event')),
   division TEXT NOT NULL DEFAULT 'both',
   title TEXT NOT NULL,
@@ -185,10 +195,10 @@ CREATE TABLE IF NOT EXISTS public.welfare_items (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 6. Committee Decisions + Integrated Elections & Anonymous Ballot Box
+-- 6. Committee Decisions + Elections (Elections schema finalized in 20261216180857)
 CREATE TABLE IF NOT EXISTS public.committee_decisions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  university_id TEXT NOT NULL DEFAULT 'astu',
+  university_id UUID REFERENCES public.universities(id),
   committee_slug TEXT NOT NULL DEFAULT 'election',
   division TEXT NOT NULL DEFAULT 'brothers',
   title TEXT NOT NULL,
@@ -197,34 +207,8 @@ CREATE TABLE IF NOT EXISTS public.committee_decisions (
   votes_against INTEGER NOT NULL DEFAULT 0,
   outcome TEXT NOT NULL DEFAULT 'Passed',
   created_by UUID REFERENCES auth.users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-ALTER TABLE public.elections
-  ADD COLUMN IF NOT EXISTS sector_slug TEXT NOT NULL DEFAULT 'main',
-  ADD COLUMN IF NOT EXISTS division TEXT NOT NULL DEFAULT 'brothers',
-  ADD COLUMN IF NOT EXISTS phase TEXT NOT NULL DEFAULT 'voting_open';
-
-CREATE TABLE IF NOT EXISTS public.election_candidates (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  election_id UUID NOT NULL REFERENCES public.elections(id) ON DELETE CASCADE,
-  user_id UUID REFERENCES auth.users(id),
-  full_name TEXT NOT NULL,
-  department TEXT NOT NULL DEFAULT 'Engineering',
-  manifesto TEXT NOT NULL DEFAULT '',
-  verified_identity BOOLEAN NOT NULL DEFAULT true,
-  is_shortlisted BOOLEAN NOT NULL DEFAULT true,
-  vote_count INTEGER NOT NULL DEFAULT 0,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- Separate anonymous vote tracking prevents duplicate ballots without exposing voter choices
-CREATE TABLE IF NOT EXISTS public.election_votes (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  election_id UUID NOT NULL REFERENCES public.elections(id) ON DELETE CASCADE,
-  voter_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  cast_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (election_id, voter_id)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- 7. Security-Hardened RPCs
@@ -269,40 +253,6 @@ BEGIN
   LIMIT 1;
 
   RETURN found_email;
-END;
-$$;
-
-CREATE OR REPLACE FUNCTION public.cast_election_vote(_election_id UUID, _candidate_id UUID)
-RETURNS BOOLEAN
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  uid UUID := auth.uid();
-  el_phase TEXT;
-BEGIN
-  IF uid IS NULL THEN
-    RAISE EXCEPTION 'Authentication required to cast a verified ballot.';
-  END IF;
-
-  SELECT phase INTO el_phase FROM public.elections WHERE id = _election_id;
-  IF el_phase IS NULL OR el_phase <> 'voting_open' THEN
-    RAISE EXCEPTION 'Voting is not currently open for this sector election.';
-  END IF;
-
-  INSERT INTO public.election_votes (election_id, voter_id)
-  VALUES (_election_id, uid);
-
-  UPDATE public.election_candidates
-  SET vote_count = vote_count + 1
-  WHERE id = _candidate_id AND election_id = _election_id;
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Selected candidate does not belong to this election.';
-  END IF;
-
-  RETURN TRUE;
 END;
 $$;
 
@@ -378,12 +328,12 @@ ALTER TABLE public.financial_campaigns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.financial_ledger_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.welfare_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.committee_decisions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.election_candidates ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.election_votes ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Portal units readable by signed-in users" ON public.portal_units;
 CREATE POLICY "Portal units readable by signed-in users"
   ON public.portal_units FOR SELECT TO authenticated USING (true);
 
+DROP POLICY IF EXISTS "Admins and General Amir manage portal units" ON public.portal_units;
 CREATE POLICY "Admins and General Amir manage portal units"
   ON public.portal_units FOR ALL TO authenticated
   USING (
@@ -394,6 +344,7 @@ CREATE POLICY "Admins and General Amir manage portal units"
     )
   );
 
+DROP POLICY IF EXISTS "Users view own unit memberships and leaders view unit roster" ON public.unit_memberships;
 CREATE POLICY "Users view own unit memberships and leaders view unit roster"
   ON public.unit_memberships FOR SELECT TO authenticated
   USING (
@@ -407,6 +358,7 @@ CREATE POLICY "Users view own unit memberships and leaders view unit roster"
     )
   );
 
+DROP POLICY IF EXISTS "Authorized leaders and admins manage memberships" ON public.unit_memberships;
 CREATE POLICY "Authorized leaders and admins manage memberships"
   ON public.unit_memberships FOR ALL TO authenticated
   USING (
@@ -426,64 +378,71 @@ CREATE POLICY "Authorized leaders and admins manage memberships"
     )
   );
 
+DROP POLICY IF EXISTS "Staff view directives and reports" ON public.sector_directives;
 CREATE POLICY "Staff view directives and reports"
   ON public.sector_directives FOR SELECT TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir') OR public.has_role(auth.uid(), 'committee'));
 
+DROP POLICY IF EXISTS "Amirs and Admins write directives" ON public.sector_directives;
 CREATE POLICY "Amirs and Admins write directives"
   ON public.sector_directives FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir'));
 
+DROP POLICY IF EXISTS "Staff view sector reports" ON public.sector_reports;
 CREATE POLICY "Staff view sector reports"
   ON public.sector_reports FOR SELECT TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir') OR public.has_role(auth.uid(), 'committee'));
 
+DROP POLICY IF EXISTS "Amirs submit reports and General Amir or Committee reviews" ON public.sector_reports;
 CREATE POLICY "Amirs submit reports and General Amir or Committee reviews"
   ON public.sector_reports FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir') OR public.has_role(auth.uid(), 'committee'));
 
+DROP POLICY IF EXISTS "Academic programs readable by authenticated university community" ON public.academic_programs;
 CREATE POLICY "Academic programs readable by authenticated university community"
   ON public.academic_programs FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Academic managers publish academic programs" ON public.academic_programs;
 CREATE POLICY "Academic managers publish academic programs"
   ON public.academic_programs FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir'));
 
+DROP POLICY IF EXISTS "Islamic resource items readable by authenticated community" ON public.islamic_resources_items;
 CREATE POLICY "Islamic resource items readable by authenticated community"
   ON public.islamic_resources_items FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Qiraat managers publish islamic resources" ON public.islamic_resources_items;
 CREATE POLICY "Qiraat managers publish islamic resources"
   ON public.islamic_resources_items FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir'));
 
+DROP POLICY IF EXISTS "Financial campaigns readable by authenticated community" ON public.financial_campaigns;
 CREATE POLICY "Financial campaigns readable by authenticated community"
   ON public.financial_campaigns FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Financial managers manage campaigns" ON public.financial_campaigns;
 CREATE POLICY "Financial managers manage campaigns"
   ON public.financial_campaigns FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir'));
 
+DROP POLICY IF EXISTS "Financial ledger readable for transparency" ON public.financial_ledger_entries;
 CREATE POLICY "Financial ledger readable for transparency"
   ON public.financial_ledger_entries FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Financial managers record ledger entries" ON public.financial_ledger_entries;
 CREATE POLICY "Financial managers record ledger entries"
   ON public.financial_ledger_entries FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir'));
 
+DROP POLICY IF EXISTS "Welfare items readable by community" ON public.welfare_items;
 CREATE POLICY "Welfare items readable by community"
   ON public.welfare_items FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Social sector and Committee manage welfare items" ON public.welfare_items;
 CREATE POLICY "Social sector and Committee manage welfare items"
   ON public.welfare_items FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'amir') OR public.has_role(auth.uid(), 'committee'));
 
+DROP POLICY IF EXISTS "Committee decisions readable by staff" ON public.committee_decisions;
 CREATE POLICY "Committee decisions readable by staff"
   ON public.committee_decisions FOR SELECT TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'committee') OR public.has_role(auth.uid(), 'amir'));
+DROP POLICY IF EXISTS "Committee records decisions" ON public.committee_decisions;
 CREATE POLICY "Committee records decisions"
   ON public.committee_decisions FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'committee'));
-
-CREATE POLICY "Candidates readable by authenticated voters"
-  ON public.election_candidates FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Committee manages election candidates"
-  ON public.election_candidates FOR ALL TO authenticated
-  USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'committee'));
-
-CREATE POLICY "Voters view only their own ballot lock"
-  ON public.election_votes FOR SELECT TO authenticated USING (voter_id = auth.uid());

@@ -23,12 +23,13 @@ const Index = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const requestedStaff = searchParams.get("staff");
+    const requestedStaff = searchParams.get("staffAuth") || searchParams.get("staff");
     if (requestedStaff === "admin" || requestedStaff === "amir" || requestedStaff === "committee") {
       setStaffPortal(requestedStaff);
       setAuthOpen(false);
       setStaffOpen(true);
       const next = new URLSearchParams(searchParams);
+      next.delete("staffAuth");
       next.delete("staff");
       setSearchParams(next, { replace: true });
     }

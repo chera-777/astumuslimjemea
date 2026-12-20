@@ -33,6 +33,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Compass,
   Crown,
   DollarSign,
   FileCheck2,
@@ -43,6 +44,7 @@ import {
   Megaphone,
   Plus,
   ShieldCheck,
+  Sparkles,
   Star,
   Users,
   Video,
@@ -78,6 +80,8 @@ const SECTOR_ICON_MAP: Record<string, LucideIcon> = {
   academic: GraduationCap,
   financial: DollarSign,
   social: Users,
+  dawah: Compass,
+  tarbiyah: Sparkles,
 };
 
 interface PortalAnnouncement {
@@ -390,7 +394,7 @@ export default function AmirsPortal() {
                   All Amir Sector Workspaces
                 </h2>
                 <p className="font-body text-xs text-muted-foreground">
-                  Parallel Brothers &amp; Sisters leadership across 5 specialized sectors.
+                  Parallel Brothers &amp; Sisters leadership across 7 specialized sectors (15 Amir portals including General Amir Hub).
                 </p>
               </div>
 
@@ -496,7 +500,7 @@ export default function AmirsPortal() {
             <PortalAccountManager
               portalKind="amir_sector"
               title="Amir Sector Leadership & Team Roles"
-              subtitle="5 core sectors (Main, Qira'at, Academic, Financial, Social) with General & Deputy Amir positions (10 primary slots, expandable up to 15 Amir leadership accounts)."
+              subtitle="7 sectors per division (Main, Qira'at, Academic, Financial, Social, Da'wah & Outreach, Tarbiyah & Media) plus the General Amir Hub (15 Amir sector workspaces, expandable up to 15 leadership accounts)."
             />
 
             <Card className="border border-border bg-card">

@@ -67,8 +67,10 @@ import {
   type StaffDirectoryMember,
 } from "@/lib/portalDataStore";
 import {
+  generatePreviewTemporaryPassword,
   readPreviewAccounts,
   setPreviewAccountActive,
+  updatePreviewPassword,
   upsertPreviewStaffCredential,
 } from "@/lib/previewAuthStore";
 import type { GenderDivision } from "@/lib/portalWorkflows";
@@ -77,6 +79,7 @@ export interface PortalProvisionPreset {
   portalKind: PortalKind;
   unitSlug: string;
   division: GenderDivision | "both";
+  positionRole?: PositionRole;
   requestNonce: number;
 }
 
@@ -233,6 +236,7 @@ export function PortalAccountManager({
 
   useEffect(() => {
     if (!externalCreatePreset || externalCreatePreset.portalKind !== portalKind) return;
+    const role = externalCreatePreset.positionRole ?? "general_leader";
     if (!fixedUnitSlug) setFilterUnit(externalCreatePreset.unitSlug);
     if (!fixedDivision) setFilterDivision(externalCreatePreset.division);
     setCreateForm((prev) => ({
@@ -241,8 +245,8 @@ export function PortalAccountManager({
       unitSlug: externalCreatePreset.unitSlug,
       division: externalCreatePreset.division,
       gender: externalCreatePreset.division === "sisters" ? "sisters" : "brothers",
-      positionRole: "general_leader",
-      permissions: { ...DEFAULT_ROLE_PERMISSIONS.general_leader },
+      positionRole: role,
+      permissions: { ...DEFAULT_ROLE_PERMISSIONS[role] },
     }));
     setCreateOpen(true);
   }, [externalCreatePreset, portalKind, fixedUnitSlug, fixedDivision]);
@@ -340,7 +344,20 @@ export function PortalAccountManager({
     const { data, error } = await supabase.functions.invoke("provision-portal-account", {
       body: { universityId: uniId, ...payload },
     });
-    if (error) throw error;
+    if (error) {
+      if (typeof error === "object" && "context" in error) {
+        const ctx = (error as { context?: Response }).context;
+        if (ctx && typeof ctx.json === "function") {
+          try {
+            const body = (await ctx.clone().json()) as { error?: string };
+            if (body?.error) throw new Error(body.error);
+          } catch (inner) {
+            if (inner instanceof Error && inner.message !== error.message) throw inner;
+          }
+        }
+      }
+      throw error;
+    }
     if (data?.error) throw new Error(data.error);
     return data;
   };
@@ -624,7 +641,25 @@ export function PortalAccountManager({
   const handlePasswordReset = async (member: StaffDirectoryMember) => {
     try {
       if (!isSupabaseConfigured || member.membership_id.startsWith("loc-")) {
-        toast.info("Password recovery link generation requires live Supabase Edge Functions.");
+        const tempPw = generatePreviewTemporaryPassword();
+        const updated = await updatePreviewPassword(member.user_id, tempPw);
+        if (!updated) {
+          toast.error("Preview account record not found.");
+          return;
+        }
+        const previewAcc = readPreviewAccounts().find((a) => a.id === member.user_id);
+        const setupUrl =
+          typeof window !== "undefined"
+            ? `${window.location.origin}/reset-password?previewUserId=${encodeURIComponent(member.user_id)}`
+            : null;
+        setHandoffInfo({
+          fullName: member.full_name,
+          email: previewAcc?.email || "",
+          username: member.username || previewAcc?.username || undefined,
+          recoveryLink: setupUrl,
+          temporaryPassword: tempPw,
+        });
+        toast.success("Temporary password & reset link generated");
         return;
       }
       const res = await invokeProvisionFunction({
@@ -636,7 +671,7 @@ export function PortalAccountManager({
         email: res?.email || "",
         username: member.username || undefined,
         recoveryLink: res?.recoveryLink ?? null,
-        temporaryPassword: null,
+        temporaryPassword: res?.temporaryPassword ?? null,
       });
       toast.success("Password recovery link generated");
     } catch (err) {
@@ -1136,13 +1171,59 @@ export function PortalAccountManager({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-xs">
-            <div className="rounded-lg border border-border bg-secondary/30 p-3 space-y-1">
-              <p><strong>Email:</strong> {handoffInfo?.email}</p>
-              {handoffInfo?.username && <p><strong>Username:</strong> @{handoffInfo.username}</p>}
+            <div className="rounded-lg border border-border bg-secondary/30 p-3 space-y-2">
+              {handoffInfo?.email && (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="break-all"><strong>Email:</strong> {handoffInfo.email}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px] shrink-0"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(handoffInfo.email);
+                      toast.success("Email copied");
+                    }}
+                  >
+                    <Copy className="h-3 w-3 mr-1" /> Copy
+                  </Button>
+                </div>
+              )}
+              {handoffInfo?.username && (
+                <div className="flex items-center justify-between gap-2">
+                  <p><strong>Username:</strong> @{handoffInfo.username}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px] shrink-0"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(`@${handoffInfo.username}`);
+                      toast.success("Username copied");
+                    }}
+                  >
+                    <Copy className="h-3 w-3 mr-1" /> Copy
+                  </Button>
+                </div>
+              )}
               {handoffInfo?.temporaryPassword && (
-                <p className="font-mono break-all">
-                  <strong>Temporary Password:</strong> {handoffInfo.temporaryPassword}
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono break-all">
+                    <strong>Temporary Password:</strong> {handoffInfo.temporaryPassword}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px] shrink-0"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(handoffInfo.temporaryPassword || "");
+                      toast.success("Temporary password copied");
+                    }}
+                  >
+                    <Copy className="h-3 w-3 mr-1" /> Copy
+                  </Button>
+                </div>
               )}
             </div>
             {handoffInfo?.recoveryLink && (

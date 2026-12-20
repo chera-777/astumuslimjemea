@@ -382,7 +382,20 @@ export function buildSidebarConfig(
     const activeCommittees = memberships.filter(
       (m) => m.portalKind === "committee" && m.isActive
     );
-    items = COMMITTEE_ITEMS;
+    const distinctSlugs = Array.from(new Set(activeCommittees.map((m) => m.unitSlug)));
+    if (distinctSlugs.length === 1) {
+      items = [
+        {
+          ...COMMITTEE_ITEMS[0],
+          title: activeCommittees[0].unitName,
+          url: `/portal/committee?unit=${distinctSlugs[0]}`,
+          subtitle: "Assigned committee workspace",
+        },
+        ...COMMITTEE_ITEMS.slice(1),
+      ];
+    } else {
+      items = COMMITTEE_ITEMS;
+    }
     portalLabel =
       activeCommittees.length === 1
         ? activeCommittees[0].unitName

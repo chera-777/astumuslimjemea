@@ -89,7 +89,7 @@ describe("Project refinement requirements", () => {
     expect((screen.getByLabelText("Password") as HTMLInputElement).placeholder).toBeTruthy();
   });
 
-  it("resolves the 5 core sectors including Qira'at Sector in both Brothers and Sisters divisions", () => {
+  it("resolves all 7 core sectors including Qira'at, Da'wah, and Tarbiyah in both Brothers and Sisters divisions", () => {
     const brothersQiraat = resolveAmirSector("qiraat");
     expect(brothersQiraat.title).toBe("Qira'at Sector");
     expect(brothersQiraat.division).toBe("brothers");
@@ -100,6 +100,6 @@ describe("Project refinement requirements", () => {
     expect(sistersQiraat.headTitle).toBe("Amirah");
 
     const allKeys = listAllAmirSectors("brothers").map((s) => s.key);
-    expect(allKeys).toEqual(["main", "qiraat", "academic", "financial", "social"]);
+    expect(allKeys).toEqual(["main", "qiraat", "academic", "financial", "social", "dawah", "tarbiyah"]);
   });
 });

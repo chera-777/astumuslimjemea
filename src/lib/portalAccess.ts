@@ -8,7 +8,16 @@ export function portalHome(
   memberships: readonly UnitMembershipRecord[] = []
 ): string {
   if (roles.includes("super_admin") || roles.includes("admin")) return "/admin";
-  if (roles.includes("committee")) return "/portal/committee";
+  if (roles.includes("committee")) {
+    const activeCommitteeUnits = memberships.filter(
+      (m) => m.portalKind === "committee" && m.isActive
+    );
+    const distinctSlugs = Array.from(new Set(activeCommitteeUnits.map((m) => m.unitSlug)));
+    if (distinctSlugs.length === 1) {
+      return `/portal/committee?unit=${distinctSlugs[0]}`;
+    }
+    return "/portal/committee";
+  }
   if (roles.includes("amir")) {
     const activeAmirUnits = memberships.filter(
       (m) => m.portalKind === "amir_sector" && m.isActive

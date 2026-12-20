@@ -188,7 +188,7 @@ describe("StudentVerificationPage independent methods & 2nd-year 1st-semester sc
 describe("PortalDirectory admin catalog", () => {
   afterEach(cleanup);
 
-  it("lists all 18 portals with Qira'at spelling and inspect/provision actions", () => {
+  it("lists all 21 admin portals (1 Super Admin + 15 Amir Sectors + 5 Committees) with inspect and first-admin creation actions", () => {
     const onProvision = vi.fn();
     render(
       <MemoryRouter>
@@ -204,13 +204,17 @@ describe("PortalDirectory admin catalog", () => {
 
     expect(document.body.textContent).toContain("Qira'at Sector (Brothers)");
     expect(document.body.textContent).toContain("Qira'at Sector (Sisters)");
+    expect(document.body.textContent).toContain("Da'wah & Outreach Sector (Brothers)");
+    expect(document.body.textContent).toContain("Tarbiyah & Media Sector (Sisters)");
     expect(document.body.textContent).toContain("Khadim Service Committee");
+    expect(document.body.textContent).toContain("Shura Audit & Compliance Committee");
+    expect(document.body.textContent).toContain("Ethics & Arbitration Committee");
     expect(document.body.textContent).not.toMatch(/\bCrowd Sector\b/i);
 
     const provisionButtons = screen.getAllByRole("button", {
-      name: /Provision Account|Manage Accounts/i,
+      name: /Create First Admin|Manage Accounts/i,
     });
-    expect(provisionButtons.length).toBeGreaterThanOrEqual(13);
+    expect(provisionButtons.length).toBeGreaterThanOrEqual(20);
     fireEvent.click(provisionButtons[0]);
     expect(onProvision).toHaveBeenCalledOnce();
   });

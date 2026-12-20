@@ -44,7 +44,15 @@ import { AdminEcosystemTab } from "@/components/admin/AdminEcosystemTab";
 import { PortalDirectory } from "@/components/admin/PortalDirectory";
 import { PortalAccountManager, type PortalProvisionPreset } from "@/components/portals/PortalAccountManager";
 import { useAuth } from "@/contexts/AuthContext";
-import { fetchPortalStaffDirectory, PORTAL_DATA_SYNC_EVENT, type StaffDirectoryMember } from "@/lib/portalDataStore";
+import {
+  fetchPortalInitializationStatus,
+  fetchPortalStaffDirectory,
+  fetchPortalUnits,
+  PORTAL_DATA_SYNC_EVENT,
+  type PortalInitStatusRow,
+  type PortalUnitRecord,
+  type StaffDirectoryMember,
+} from "@/lib/portalDataStore";
 import type { PortalDirectoryEntry } from "@/lib/portalDirectory";
 import { hasPreviewSuperAdmin } from "@/lib/previewAuthStore";
 
@@ -90,7 +98,16 @@ type RoleRow = { user_id: string; role: string };
 
 const ROLES = ["admin", "amir", "committee", "student", "guest"] as const;
 type AppRole = (typeof ROLES)[number];
-const AMIR_SECTORS = ["Unassigned", "Main Sector", "Qira'at Sector", "Academic Sector", "Financial Sector", "Social Sector"] as const;
+const AMIR_SECTORS = [
+  "Unassigned",
+  "Main Sector",
+  "Qira'at Sector",
+  "Academic Sector",
+  "Financial Sector",
+  "Social Sector",
+  "Da'wah Sector",
+  "Tarbiyah Sector",
+] as const;
 const REPORT_TYPES = ["all", "message", "announcement", "news", "event", "profile"] as const;
 
 const INITIAL_CONTENT_QUEUE: ContentFeedItem[] = [
@@ -147,6 +164,8 @@ export default function Admin() {
   const [reports, setReports] = useState<Report[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [staffRoster, setStaffRoster] = useState<StaffDirectoryMember[]>([]);
+  const [initStatusRows, setInitStatusRows] = useState<PortalInitStatusRow[] | undefined>(undefined);
+  const [portalUnits, setPortalUnits] = useState<PortalUnitRecord[] | undefined>(undefined);
   const [hasSuperAdminAccount, setHasSuperAdminAccount] = useState<boolean>(false);
   const [provisionPreset, setProvisionPreset] = useState<PortalProvisionPreset | null>(null);
   const [contentQueue, setContentQueue] = useState<ContentFeedItem[]>(INITIAL_CONTENT_QUEUE);
@@ -158,21 +177,30 @@ export default function Admin() {
   const load = useCallback(async () => {
     setLoading(true);
     if (!isSupabaseConfigured) {
-      const roster = await fetchPortalStaffDirectory();
+      const [roster, initStatus, units] = await Promise.all([
+        fetchPortalStaffDirectory(),
+        fetchPortalInitializationStatus(),
+        fetchPortalUnits("astu"),
+      ]);
       setStaffRoster(roster);
+      setInitStatusRows(initStatus.rpcAvailable ? initStatus.rows : undefined);
+      setPortalUnits(units);
       setHasSuperAdminAccount(hasPreviewSuperAdmin());
       setLoading(false);
       return;
     }
 
-    const [{ data: profs }, { data: rls }, { data: reps }, { data: aud }, roster, superRes] = await Promise.all([
-      supabase.rpc("admin_student_directory"),
-      supabase.from("user_roles").select("user_id,role"),
-      supabase.from("content_reports").select("*").order("created_at", { ascending: false }).limit(200),
-      supabase.from("audit_log").select("*").order("created_at", { ascending: false }).limit(200),
-      fetchPortalStaffDirectory(),
-      (supabase.rpc as unknown as (fn: string) => Promise<{ data: boolean | null }>)("has_super_admin"),
-    ]);
+    const [{ data: profs }, { data: rls }, { data: reps }, { data: aud }, roster, superRes, initStatus, units] =
+      await Promise.all([
+        supabase.rpc("admin_student_directory"),
+        supabase.from("user_roles").select("user_id,role"),
+        supabase.from("content_reports").select("*").order("created_at", { ascending: false }).limit(200),
+        supabase.from("audit_log").select("*").order("created_at", { ascending: false }).limit(200),
+        fetchPortalStaffDirectory(),
+        (supabase.rpc as unknown as (fn: string) => Promise<{ data: boolean | null }>)("has_super_admin"),
+        fetchPortalInitializationStatus(),
+        fetchPortalUnits(user?.user_metadata?.university_id || "astu"),
+      ]);
     setProfiles((profs as Profile[]) || []);
     const map: Record<string, string[]> = {};
     ((rls as RoleRow[]) || []).forEach((r) => {
@@ -182,13 +210,23 @@ export default function Admin() {
     setReports((reps as Report[]) || []);
     setAudit((aud as AuditEntry[]) || []);
     setStaffRoster(roster);
+    setInitStatusRows(initStatus.rpcAvailable ? initStatus.rows : undefined);
+    setPortalUnits(units);
     setHasSuperAdminAccount(Boolean(superRes?.data) || isSuperAdmin);
     setLoading(false);
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, user?.user_metadata?.university_id]);
 
   useEffect(() => {
     void load();
-    const onSync = () => void fetchPortalStaffDirectory().then(setStaffRoster);
+    const onSync = () => {
+      void Promise.all([
+        fetchPortalStaffDirectory(),
+        fetchPortalInitializationStatus(),
+      ]).then(([roster, initStatus]) => {
+        setStaffRoster(roster);
+        if (initStatus.rpcAvailable) setInitStatusRows(initStatus.rows);
+      });
+    };
     if (typeof window !== "undefined") {
       window.addEventListener(PORTAL_DATA_SYNC_EVENT, onSync);
     }
@@ -221,7 +259,13 @@ export default function Admin() {
     setProvisionPreset({
       portalKind: entry.portalKind,
       unitSlug: entry.unitSlug,
-      division: entry.division === "shared" ? "brothers" : entry.division,
+      division:
+        entry.id === "general-amir"
+          ? "both"
+          : entry.division === "shared"
+            ? "brothers"
+            : entry.division,
+      positionRole: entry.defaultPositionRole ?? "general_leader",
       requestNonce: Date.now(),
     });
     setActiveTab("users");
@@ -381,6 +425,8 @@ export default function Admin() {
               isSuperAdmin={isSuperAdmin || roles.includes("super_admin")}
               isAdmin={roles.includes("admin") || isSuperAdmin}
               hasSuperAdminAccount={hasSuperAdminAccount}
+              initStatusRows={initStatusRows}
+              units={portalUnits}
               onProvisionPortal={handleProvisionFromDirectory}
             />
           </TabsContent>
@@ -394,14 +440,14 @@ export default function Admin() {
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <PortalAccountManager
                 portalKind="amir_sector"
-                title="Amir Portal Accounts (General Amir & Sectors)"
-                subtitle="Create, assign, deactivate, or issue recovery links for General Amir, Sector Leaders, Deputies, and teams."
+                title="Amir Portal Accounts (General Amir & 14 Sectors)"
+                subtitle="Create, assign, deactivate, or issue recovery links for General Amir and all Brothers & Sisters sector leaders, deputies, and teams."
                 externalCreatePreset={provisionPreset?.portalKind === "amir_sector" ? provisionPreset : null}
               />
               <PortalAccountManager
                 portalKind="committee"
-                title="Committee Portal Accounts"
-                subtitle="Provision Election, Khadim, and Grievance Committee leaders, deputies, and officers."
+                title="Committee Portal Accounts (5 Committees)"
+                subtitle="Provision Election, Khadim, Grievance & Oversight, Audit & Compliance, and Ethics & Arbitration leaders, deputies, and officers."
                 externalCreatePreset={provisionPreset?.portalKind === "committee" ? provisionPreset : null}
               />
             </div>

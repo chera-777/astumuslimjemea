@@ -1,12 +1,13 @@
-import type { StaffDirectoryMember } from "./portalDataStore";
-import { normalizeUnitSlug, type PortalKind } from "./portalRBAC";
+import type { PortalInitStatusRow, PortalUnitRecord, StaffDirectoryMember } from "./portalDataStore";
+import { normalizeUnitSlug, type PortalKind, type PositionRole } from "./portalRBAC";
 import type { GenderDivision } from "./portalWorkflows";
 
 export type PortalDirectoryStatus =
-  | "Active"
-  | "Account not created"
-  | "Access not configured"
-  | "Temporarily unavailable";
+  | "Successfully initialized"
+  | "Administrator account created"
+  | "Awaiting administrator registration"
+  | "Not initialized"
+  | "Configuration or deployment required";
 
 export type PortalDirectoryCategory =
   | "admin"
@@ -32,19 +33,26 @@ export interface PortalDirectoryDefinition {
   responsibilities: string;
   features: string[];
   route: string;
+  signInRoute: string;
+  isAdministrativePortal: boolean;
   portalKind?: PortalKind;
   unitSlug?: string;
+  defaultPositionRole?: PositionRole;
 }
 
 export interface PortalDirectoryEntry extends PortalDirectoryDefinition {
   status: PortalDirectoryStatus;
   activeAccountsCount: number;
+  signedInCount: number;
   assignedLeads: string[];
   inspectable: boolean;
   canProvision: boolean;
 }
 
 export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
+  // ============================================================================
+  // 1 MASTER SUPER ADMIN PORTAL
+  // ============================================================================
   {
     id: "master-super-admin",
     name: "Master Super Admin Console",
@@ -52,14 +60,17 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
     division: "shared",
     roleLabel: "Master Super Admin",
     responsibilities:
-      "Top-level governance authority with full portal inspection, controlled leadership account provisioning, and system-wide oversight.",
+      "Top-level governance authority with full portal inspection, first-administrator provisioning across all 21 admin portals, and system-wide oversight.",
     features: [
-      "Portal Directory & live inspection",
+      "21-Portal Initialization Hub",
       "Amir & Committee provisioning",
       "Role & audit log enforcement",
     ],
     route: "/admin?tab=directory",
+    signInRoute: "/?staffAuth=admin",
+    isAdministrativePortal: true,
   },
+  // Operational campus administration console (shares Admin role with Master Super Admin)
   {
     id: "general-admin",
     name: "General Admin Portal",
@@ -74,7 +85,13 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Safety & content moderation",
     ],
     route: "/admin?tab=community",
+    signInRoute: "/?staffAuth=admin",
+    isAdministrativePortal: false,
   },
+
+  // ============================================================================
+  // 15 AMIR SECTOR PORTALS (1 General Amir Hub + 7 Brothers + 7 Sisters)
+  // ============================================================================
   {
     id: "general-amir",
     name: "General Amir Hub",
@@ -89,8 +106,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Division-wide broadcasts",
     ],
     route: "/portal/amirs",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "main",
+    defaultPositionRole: "general_amir",
   },
   {
     id: "amir-main-brothers",
@@ -106,8 +126,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Sector activity reports",
     ],
     route: "/portal/amirs/main",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "main",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-qiraat-brothers",
@@ -123,8 +146,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Zikr & Tilawah challenges",
     ],
     route: "/portal/amirs/qiraat",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "qiraat",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-academic-brothers",
@@ -140,8 +166,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Senior mentor matching",
     ],
     route: "/portal/amirs/academic",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "academic",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-financial-brothers",
@@ -157,8 +186,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Public transparency ledger",
     ],
     route: "/portal/amirs/financial",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "financial",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-social-brothers",
@@ -174,8 +206,51 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Halal campus gatherings",
     ],
     route: "/portal/amirs/social",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "social",
+    defaultPositionRole: "general_leader",
+  },
+  {
+    id: "amir-dawah-brothers",
+    name: "Da'wah & Outreach Sector (Brothers)",
+    category: "amir",
+    division: "brothers",
+    roleLabel: "Da'wah Sector Amir & Team",
+    responsibilities:
+      "Leads campus da'wah halqas, freshman welcome outreach, Khutbah reflection circles, and inter-university exchange initiatives.",
+    features: [
+      "Campus da'wah halqas",
+      "Outreach campaigns & news",
+      "New-student Islamic kits",
+    ],
+    route: "/portal/amirs/dawah",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
+    portalKind: "amir_sector",
+    unitSlug: "dawah",
+    defaultPositionRole: "general_leader",
+  },
+  {
+    id: "amir-tarbiyah-brothers",
+    name: "Tarbiyah & Media Sector (Brothers)",
+    category: "amir",
+    division: "brothers",
+    roleLabel: "Tarbiyah Sector Amir & Team",
+    responsibilities:
+      "Oversees Murabbi character mentoring circles, campus Islamic publications, ethics workshops, and digital storytelling.",
+    features: [
+      "Murabbi mentoring tracks",
+      "Campus media publishing",
+      "Leadership ethics workshops",
+    ],
+    route: "/portal/amirs/tarbiyah",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
+    portalKind: "amir_sector",
+    unitSlug: "tarbiyah",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-main-sisters",
@@ -191,8 +266,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Official notices & reports",
     ],
     route: "/portal/amirs/main-s",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "main",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-qiraat-sisters",
@@ -208,8 +286,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Zikr challenge milestones",
     ],
     route: "/portal/amirs/qiraat-s",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "qiraat",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-academic-sisters",
@@ -225,8 +306,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Exam readiness tracking",
     ],
     route: "/portal/amirs/academic-s",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "academic",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-financial-sisters",
@@ -242,8 +326,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Transparency ledger logging",
     ],
     route: "/portal/amirs/financial-s",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "financial",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "amir-social-sisters",
@@ -259,9 +346,56 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Lost & found desk",
     ],
     route: "/portal/amirs/social-s",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
     portalKind: "amir_sector",
     unitSlug: "social",
+    defaultPositionRole: "general_leader",
   },
+  {
+    id: "amir-dawah-sisters",
+    name: "Da'wah & Outreach Sector (Sisters)",
+    category: "amir",
+    division: "sisters",
+    roleLabel: "Da'wah Sector Amirah & Team",
+    responsibilities:
+      "Leads sisters-only campus da'wah halqas, welcoming freshman orientation circles, and verified Islamic reminder guides.",
+    features: [
+      "Sisters-only campus halqas",
+      "Freshman welcoming circles",
+      "Verified Islamic reminders",
+    ],
+    route: "/portal/amirs/dawah-s",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
+    portalKind: "amir_sector",
+    unitSlug: "dawah",
+    defaultPositionRole: "general_leader",
+  },
+  {
+    id: "amir-tarbiyah-sisters",
+    name: "Tarbiyah & Media Sector (Sisters)",
+    category: "amir",
+    division: "sisters",
+    roleLabel: "Tarbiyah Sector Amirah & Team",
+    responsibilities:
+      "Coordinates sisters' Murshida mentoring circles, editorial campus digests, and leadership character-building workshops.",
+    features: [
+      "Murshida mentoring tracks",
+      "Editorial reflections & media",
+      "Character workshops",
+    ],
+    route: "/portal/amirs/tarbiyah-s",
+    signInRoute: "/?staffAuth=amir",
+    isAdministrativePortal: true,
+    portalKind: "amir_sector",
+    unitSlug: "tarbiyah",
+    defaultPositionRole: "general_leader",
+  },
+
+  // ============================================================================
+  // 5 COMMITTEE PORTALS
+  // ============================================================================
   {
     id: "committee-election",
     name: "Election & Shura Committee",
@@ -276,8 +410,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Live vote tallying & phases",
     ],
     route: "/portal/committee?unit=election",
+    signInRoute: "/?staffAuth=committee",
+    isAdministrativePortal: true,
     portalKind: "committee",
     unitSlug: "election",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "committee-khadim",
@@ -293,8 +430,11 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Daily meal station quotas",
     ],
     route: "/portal/committee?unit=khadim",
+    signInRoute: "/?staffAuth=committee",
+    isAdministrativePortal: true,
     portalKind: "committee",
     unitSlug: "khadim",
+    defaultPositionRole: "general_leader",
   },
   {
     id: "committee-welfare",
@@ -310,9 +450,56 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Shura vote & decision log",
     ],
     route: "/portal/committee?unit=welfare",
+    signInRoute: "/?staffAuth=committee",
+    isAdministrativePortal: true,
     portalKind: "committee",
     unitSlug: "welfare",
+    defaultPositionRole: "general_leader",
   },
+  {
+    id: "committee-audit",
+    name: "Shura Audit & Compliance Committee",
+    category: "committee",
+    division: "shared",
+    roleLabel: "Audit & Compliance Officers",
+    responsibilities:
+      "Conducts independent financial ledger audits, Ramadan meal subsidy verification, and cross-sector governance compliance reviews.",
+    features: [
+      "Independent ledger reviews",
+      "Subsidy & receipt sign-off",
+      "Policy compliance audits",
+    ],
+    route: "/portal/committee?unit=audit",
+    signInRoute: "/?staffAuth=committee",
+    isAdministrativePortal: true,
+    portalKind: "committee",
+    unitSlug: "audit",
+    defaultPositionRole: "general_leader",
+  },
+  {
+    id: "committee-ethics",
+    name: "Ethics & Arbitration Committee",
+    category: "committee",
+    division: "shared",
+    roleLabel: "Ethics & Arbitration Council",
+    responsibilities:
+      "Mediates student and inter-sector disputes, safeguards Islamic adab and halal boundaries, and adjudicates code-of-conduct cases.",
+    features: [
+      "Confidential mediation desk",
+      "Code-of-conduct rulings",
+      "Halal boundary compliance",
+    ],
+    route: "/portal/committee?unit=ethics",
+    signInRoute: "/?staffAuth=committee",
+    isAdministrativePortal: true,
+    portalKind: "committee",
+    unitSlug: "ethics",
+    defaultPositionRole: "general_leader",
+  },
+
+  // ============================================================================
+  // COMMUNITY PORTALS (STUDENT & GUEST)
+  // ============================================================================
   {
     id: "student-portal",
     name: "Student Portal",
@@ -327,6 +514,8 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Enrollment & ID verification",
     ],
     route: "/dashboard",
+    signInRoute: "/",
+    isAdministrativePortal: false,
   },
   {
     id: "guest-portal",
@@ -342,8 +531,17 @@ export const PORTAL_DIRECTORY_DEFINITIONS: PortalDirectoryDefinition[] = [
       "Islamic library & campaigns",
     ],
     route: "/portal/guest",
+    signInRoute: "/portal/guest",
+    isAdministrativePortal: false,
   },
 ];
+
+export const ADMIN_PORTAL_COUNTS = {
+  superAdmin: 1,
+  amirSectors: 15,
+  committees: 5,
+  totalAdministrative: 21,
+} as const;
 
 export function buildPortalDirectoryCatalog(params: {
   roster: readonly StaffDirectoryMember[];
@@ -351,16 +549,20 @@ export function buildPortalDirectoryCatalog(params: {
   isAdmin: boolean;
   hasSuperAdminAccount: boolean;
   serviceAvailable?: boolean;
+  initStatusRows?: readonly PortalInitStatusRow[];
+  units?: readonly PortalUnitRecord[];
 }): PortalDirectoryEntry[] {
   const available = params.serviceAvailable !== false;
   const canInspectAll = params.isSuperAdmin || params.isAdmin;
+  const hasInitTelemetry = Boolean(params.initStatusRows);
 
   return PORTAL_DIRECTORY_DEFINITIONS.map((def) => {
     if (!available && (def.category === "admin" || def.category === "amir" || def.category === "committee")) {
       return {
         ...def,
-        status: "Temporarily unavailable",
+        status: "Configuration or deployment required",
         activeAccountsCount: 0,
+        signedInCount: 0,
         assignedLeads: [],
         inspectable: false,
         canProvision: false,
@@ -368,10 +570,23 @@ export function buildPortalDirectoryCatalog(params: {
     }
 
     if (def.id === "master-super-admin") {
+      const saRow = params.initStatusRows?.find((r) => r.portal_kind === "super_admin");
+      const activeCount = params.hasSuperAdminAccount ? Math.max(1, saRow?.active_count ?? 1) : 0;
+      const signedInCount = saRow ? saRow.signed_in_count : params.hasSuperAdminAccount ? 1 : 0;
+
+      let status: PortalDirectoryStatus = "Not initialized";
+      if (params.hasSuperAdminAccount) {
+        status =
+          !hasInitTelemetry || signedInCount > 0
+            ? "Successfully initialized"
+            : "Administrator account created";
+      }
+
       return {
         ...def,
-        status: params.hasSuperAdminAccount ? "Active" : "Account not created",
-        activeAccountsCount: params.hasSuperAdminAccount ? 1 : 0,
+        status,
+        activeAccountsCount: activeCount,
+        signedInCount,
         assignedLeads: params.hasSuperAdminAccount ? ["Master Super Admin"] : [],
         inspectable: canInspectAll,
         canProvision: false,
@@ -379,10 +594,16 @@ export function buildPortalDirectoryCatalog(params: {
     }
 
     if (def.id === "general-admin") {
+      const status: PortalDirectoryStatus = !params.hasSuperAdminAccount
+        ? "Not initialized"
+        : canInspectAll
+          ? "Successfully initialized"
+          : "Awaiting administrator registration";
       return {
         ...def,
-        status: canInspectAll || params.hasSuperAdminAccount ? "Active" : "Access not configured",
+        status,
         activeAccountsCount: canInspectAll ? 1 : 0,
+        signedInCount: canInspectAll ? 1 : 0,
         assignedLeads: canInspectAll ? ["Admin Console"] : [],
         inspectable: canInspectAll,
         canProvision: false,
@@ -392,12 +613,31 @@ export function buildPortalDirectoryCatalog(params: {
     if (def.category === "student" || def.category === "guest") {
       return {
         ...def,
-        status: "Active",
+        status: "Successfully initialized",
         activeAccountsCount: 1,
+        signedInCount: 1,
         assignedLeads: [],
         inspectable: true,
         canProvision: false,
       };
+    }
+
+    // Check whether unit exists when units telemetry is supplied
+    if (params.units && def.portalKind && def.unitSlug) {
+      const unitPresent = params.units.some(
+        (u) => u.portal_kind === def.portalKind && u.slug === def.unitSlug && u.is_active
+      );
+      if (!unitPresent) {
+        return {
+          ...def,
+          status: "Not initialized",
+          activeAccountsCount: 0,
+          signedInCount: 0,
+          assignedLeads: [],
+          inspectable: canInspectAll,
+          canProvision: canInspectAll,
+        };
+      }
     }
 
     if (def.id === "general-amir") {
@@ -405,14 +645,27 @@ export function buildPortalDirectoryCatalog(params: {
         (m) => m.portal_kind === "amir_sector" && m.position_role === "general_amir"
       );
       const activeGen = genMatches.filter((m) => m.is_active);
-      let status: PortalDirectoryStatus = "Account not created";
-      if (activeGen.length > 0) status = "Active";
-      else if (genMatches.length > 0) status = "Access not configured";
+      const genStatusRows = (params.initStatusRows ?? []).filter(
+        (r) => r.portal_kind === "amir_sector" && r.position_role === "general_amir"
+      );
+      const signedInCount = hasInitTelemetry
+        ? genStatusRows.reduce((sum, r) => sum + r.signed_in_count, 0)
+        : activeGen.length;
+
+      let status: PortalDirectoryStatus = "Awaiting administrator registration";
+      if (activeGen.length > 0) {
+        status = signedInCount > 0 || !hasInitTelemetry
+          ? "Successfully initialized"
+          : "Administrator account created";
+      } else if (genMatches.length > 0) {
+        status = "Configuration or deployment required";
+      }
 
       return {
         ...def,
         status,
         activeAccountsCount: activeGen.length,
+        signedInCount,
         assignedLeads: activeGen.map((m) => m.full_name),
         inspectable: canInspectAll || activeGen.length > 0,
         canProvision: canInspectAll,
@@ -427,14 +680,31 @@ export function buildPortalDirectoryCatalog(params: {
     });
 
     const activeMatches = matchingRoster.filter((m) => m.is_active);
-    let status: PortalDirectoryStatus = "Account not created";
-    if (activeMatches.length > 0) status = "Active";
-    else if (matchingRoster.length > 0) status = "Access not configured";
+    const matchingInitRows = (params.initStatusRows ?? []).filter((r) => {
+      if (r.portal_kind !== def.portalKind) return false;
+      if (normalizeUnitSlug(r.unit_slug) !== def.unitSlug) return false;
+      if (def.division === "shared") return true;
+      return r.division === "both" || r.division === def.division;
+    });
+
+    const signedInCount = hasInitTelemetry
+      ? matchingInitRows.reduce((sum, r) => sum + r.signed_in_count, 0)
+      : activeMatches.length;
+
+    let status: PortalDirectoryStatus = "Awaiting administrator registration";
+    if (activeMatches.length > 0) {
+      status = signedInCount > 0 || !hasInitTelemetry
+        ? "Successfully initialized"
+        : "Administrator account created";
+    } else if (matchingRoster.length > 0) {
+      status = "Configuration or deployment required";
+    }
 
     return {
       ...def,
       status,
       activeAccountsCount: activeMatches.length,
+      signedInCount,
       assignedLeads: activeMatches.map((m) => m.full_name),
       inspectable: canInspectAll || activeMatches.length > 0,
       canProvision: canInspectAll && Boolean(def.portalKind),
@@ -470,6 +740,7 @@ export function filterPortalDirectory(
       entry.roleLabel,
       entry.responsibilities,
       entry.status,
+      entry.unitSlug ?? "",
       ...entry.features,
       ...entry.assignedLeads,
     ]

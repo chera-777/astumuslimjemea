@@ -3,16 +3,22 @@
 -- Amir Leadership Cap (10 primary, max 15), and Strict Role Separation
 -- ============================================================================
 
--- 1. Deactivate Crowd Sector if previously seeded and keep the 5 core Amir sectors
+-- 1. Deactivate Crowd Sector if previously seeded and keep the active core Amir sectors
 UPDATE public.portal_units
 SET is_active = false
-WHERE university_id = 'astu' AND portal_kind = 'amir_sector' AND slug = 'crowd';
+WHERE university_id IN (SELECT id FROM public.universities WHERE short_name = 'ASTU')
+  AND portal_kind = 'amir_sector' AND slug = 'crowd';
 
-UPDATE public.portal_units SET sort_order = 1, is_active = true WHERE university_id = 'astu' AND portal_kind = 'amir_sector' AND slug = 'main';
-UPDATE public.portal_units SET sort_order = 2, is_active = true WHERE university_id = 'astu' AND portal_kind = 'amir_sector' AND slug = 'qiraat';
-UPDATE public.portal_units SET sort_order = 3, is_active = true WHERE university_id = 'astu' AND portal_kind = 'amir_sector' AND slug = 'academic';
-UPDATE public.portal_units SET sort_order = 4, is_active = true WHERE university_id = 'astu' AND portal_kind = 'amir_sector' AND slug = 'financial';
-UPDATE public.portal_units SET sort_order = 5, is_active = true WHERE university_id = 'astu' AND portal_kind = 'amir_sector' AND slug = 'social';
+UPDATE public.portal_units SET sort_order = 1, is_active = true
+WHERE university_id IN (SELECT id FROM public.universities WHERE short_name = 'ASTU') AND portal_kind = 'amir_sector' AND slug = 'main';
+UPDATE public.portal_units SET sort_order = 2, is_active = true
+WHERE university_id IN (SELECT id FROM public.universities WHERE short_name = 'ASTU') AND portal_kind = 'amir_sector' AND slug = 'qiraat';
+UPDATE public.portal_units SET sort_order = 3, is_active = true
+WHERE university_id IN (SELECT id FROM public.universities WHERE short_name = 'ASTU') AND portal_kind = 'amir_sector' AND slug = 'academic';
+UPDATE public.portal_units SET sort_order = 4, is_active = true
+WHERE university_id IN (SELECT id FROM public.universities WHERE short_name = 'ASTU') AND portal_kind = 'amir_sector' AND slug = 'financial';
+UPDATE public.portal_units SET sort_order = 5, is_active = true
+WHERE university_id IN (SELECT id FROM public.universities WHERE short_name = 'ASTU') AND portal_kind = 'amir_sector' AND slug = 'social';
 
 -- 2. Database-level guard enforcing Amir <-> Committee separation & max 15 Amir leadership accounts
 CREATE OR REPLACE FUNCTION public.enforce_portal_membership_rules()

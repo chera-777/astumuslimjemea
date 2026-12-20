@@ -25,8 +25,17 @@ test("resolveAmirSector handles brothers and sisters sector routes cleanly", () 
   assert.equal(sistersQiraat.headTitle, "Amirah");
   assert.equal(sistersQiraat.title, "Qira'at Sector");
 
-  assert.equal(listAllAmirSectors("brothers").length, 5);
-  assert.equal(listAllAmirSectors("sisters").length, 5);
+  const brothersDawah = resolveAmirSector("dawah");
+  assert.equal(brothersDawah.division, "brothers");
+  assert.equal(brothersDawah.title, "Da'wah & Outreach Sector");
+
+  const sistersTarbiyah = resolveAmirSector("tarbiyah-s");
+  assert.equal(sistersTarbiyah.division, "sisters");
+  assert.equal(sistersTarbiyah.headTitle, "Amirah");
+  assert.equal(sistersTarbiyah.title, "Tarbiyah & Media Sector");
+
+  assert.equal(listAllAmirSectors("brothers").length, 7);
+  assert.equal(listAllAmirSectors("sisters").length, 7);
 });
 
 test("generateFairKhadimSchedule distributes shifts evenly without duplicate daily bookings", () => {

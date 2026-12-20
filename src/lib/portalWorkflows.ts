@@ -5,7 +5,9 @@ export type AmirSectorKey =
   | "qiraat"
   | "academic"
   | "financial"
-  | "social";
+  | "social"
+  | "dawah"
+  | "tarbiyah";
 
 export interface SectorTaskItem {
   id: string;
@@ -228,6 +230,66 @@ const BROTHERS_SECTORS: Record<AmirSectorKey, Omit<AmirSectorDefinition, "slug" 
       { id: "sr-b-2", title: "Lost & Found Recovery Log", date: "February 2026", summary: "19 of 22 reported items reunited with owners.", author: "Br. Zayd" },
     ],
   },
+  dawah: {
+    key: "dawah",
+    title: "Da'wah & Outreach Sector",
+    headTitle: "Amir",
+    headName: "Amir Tariq",
+    description: "Campus da'wah campaigns, new-Muslim care, mosque halqas, Friday reminder briefs, and inter-campus outreach.",
+    accentGradient: "gradient-teal",
+    focusAreas: ["Campus Da'wah & Mosque Halqas", "Inter-university Islamic outreach", "New-student welcoming packs"],
+    kpis: [
+      { label: "Outreach Circles", value: "9", hint: "Weekly campus halqas" },
+      { label: "Booklets Shared", value: "210", hint: "Spring term" },
+      { label: "Visiting Scholars", value: "4", hint: "Invited speakers" },
+      { label: "Dorm Coverage", value: "100%", hint: "Freshman blocks reached" },
+    ],
+    tasks: [
+      { id: "d-b-1", title: "Organize Friday Khutbah reflection circle in Block 506", status: "in-progress", priority: "high", due: "Friday", assignee: "Amir Tariq" },
+      { id: "d-b-2", title: "Prepare Ramadan Da'wah welcome cards for new students", status: "pending", priority: "medium", due: "Next Monday", assignee: "Br. Yunus" },
+    ],
+    programs: [
+      { id: "dp-b-1", title: "Weekly Seerah & Character Halqa", schedule: "Tuesdays · After Maghrib", location: "ASTU Mosque Wing B", metricLabel: "Attendees", metricValue: "55 students", status: "active" },
+      { id: "dp-b-2", title: "Inter-Campus Youth Da'wah Exchange", schedule: "Monthly Saturday · 2:00 PM", location: "Main Seminar Hall", metricLabel: "Chapters", metricValue: "5 campuses", status: "upcoming" },
+    ],
+    members: [
+      { id: "dm-b-1", name: "Amir Tariq", role: "Da'wah Amir", department: "Electrical Engineering", year: "5th Year", status: "active" },
+      { id: "dm-b-2", name: "Br. Yunus", role: "Outreach Coordinator", department: "Mechanical Engineering", year: "4th Year", status: "active" },
+    ],
+    reports: [
+      { id: "dr-b-1", title: "Spring Da'wah & Mosque Circle Report", date: "March 2026", summary: "Nine weekly open circles hosted across campus wings with steady freshman participation.", author: "Amir Tariq" },
+    ],
+  },
+  tarbiyah: {
+    key: "tarbiyah",
+    title: "Tarbiyah & Media Sector",
+    headTitle: "Amir",
+    headName: "Amir Ridwan",
+    description: "Character mentoring circles, Islamic campus media, leadership ethics workshops, and digital publication standards.",
+    accentGradient: "gradient-blue",
+    focusAreas: ["Murabbi character mentoring", "Campus media & newsletters", "Digital ethics & leadership"],
+    kpis: [
+      { label: "Tarbiyah Circles", value: "16", hint: "Active mentoring groups" },
+      { label: "Media Releases", value: "24", hint: "Articles & visual briefs" },
+      { label: "Murabbis", value: "18", hint: "Trained senior mentors" },
+      { label: "Workshop Avg", value: "88%", hint: "Cohort completion" },
+    ],
+    tasks: [
+      { id: "t-b-1", title: "Release monthly Al-Bayan campus newsletter", status: "in-progress", priority: "high", due: "Thursday", assignee: "Amir Ridwan" },
+      { id: "t-b-2", title: "Host Murabbi training seminar for 3rd-year group leaders", status: "pending", priority: "medium", due: "Next Saturday", assignee: "Br. Muaz" },
+    ],
+    programs: [
+      { id: "tp-b-1", title: "Murabbi Ethics & Character Lab", schedule: "Sundays · 4:30 PM", location: "Jemea Resource Room", metricLabel: "Mentors", metricValue: "18 Murabbis", status: "active" },
+      { id: "tp-b-2", title: "Islamic Campus Media Studio", schedule: "Wednesdays · 6:00 PM", location: "Media Desk", metricLabel: "Outputs", metricValue: "Weekly digest", status: "active" },
+    ],
+    members: [
+      { id: "tm-b-1", name: "Amir Ridwan", role: "Tarbiyah Amir", department: "Software Engineering", year: "5th Year", status: "active" },
+      { id: "tm-b-2", name: "Br. Muaz", role: "Media Editor", department: "Architecture", year: "4th Year", status: "active" },
+    ],
+    reports: [
+      { id: "tr-b-1", title: "Murabbi Mentorship & Media Audit", date: "March 2026", summary: "All 14-student groups paired with weekly tarbiyah prompts and verified publications.", author: "Amir Ridwan" },
+    ],
+  },
 };
 
 const SISTERS_OVERLAYS: Record<
@@ -336,6 +398,42 @@ const SISTERS_OVERLAYS: Record<
       { label: "Satisfaction", value: "96%", hint: "Feedback score" },
     ],
   },
+  dawah: {
+    headName: "Amirah Asiya",
+    description: "Sisters-only campus da'wah halqas, welcoming freshman circles, and verified Islamic reminder briefs.",
+    members: [
+      { id: "dm-s-1", name: "Amirah Asiya", role: "Da'wah Amirah", department: "Chemical Engineering", year: "5th Year", status: "active" },
+      { id: "dm-s-2", name: "Sr. Hafsa K.", role: "Outreach Lead", department: "Applied Biology", year: "4th Year", status: "active" },
+    ],
+    tasks: [
+      { id: "d-s-1", title: "Host sisters' weekly mosque orientation & welcome circle", status: "in-progress", priority: "high", due: "Friday", assignee: "Amirah Asiya" },
+      { id: "d-s-2", title: "Distribute verified sisters' Adhkar & Ramadan booklets", status: "completed", priority: "medium", due: "Completed", assignee: "Sr. Hafsa K." },
+    ],
+    kpis: [
+      { label: "Sisters Halqas", value: "8", hint: "Weekly outreach" },
+      { label: "Freshmen Welcomed", value: "74", hint: "New cohort" },
+      { label: "Speakers", value: "5", hint: "Ustazas & mentors" },
+      { label: "Privacy", value: "100%", hint: "Sisters-only wings" },
+    ],
+  },
+  tarbiyah: {
+    headName: "Amirah Ruqayya",
+    description: "Sisters' character mentorship, Murshida leadership coaching, and verified community editorial publishing.",
+    members: [
+      { id: "tm-s-1", name: "Amirah Ruqayya", role: "Tarbiyah Amirah", department: "Software Engineering", year: "5th Year", status: "active" },
+      { id: "tm-s-2", name: "Sr. Salma H.", role: "Editorial Lead", department: "Architecture", year: "4th Year", status: "active" },
+    ],
+    tasks: [
+      { id: "t-s-1", title: "Conduct Murshida character & peer-mentoring workshop", status: "in-progress", priority: "high", due: "Saturday", assignee: "Amirah Ruqayya" },
+      { id: "t-s-2", title: "Review sisters' digital reflections for campus digest", status: "pending", priority: "medium", due: "Next Wednesday", assignee: "Sr. Salma H." },
+    ],
+    kpis: [
+      { label: "Tarbiyah Circles", value: "12", hint: "Sisters mentorship" },
+      { label: "Murshidas", value: "15", hint: "Senior sisters" },
+      { label: "Publications", value: "19", hint: "Verified articles" },
+      { label: "Completion", value: "93%", hint: "Term workshops" },
+    ],
+  },
 };
 
 export function resolveAmirSector(rawSlug?: string): AmirSectorDefinition {
@@ -343,7 +441,7 @@ export function resolveAmirSector(rawSlug?: string): AmirSectorDefinition {
   const isSisters = normalized.endsWith("-s");
   const baseKeyRaw = isSisters ? normalized.slice(0, -2) : normalized;
   const key: AmirSectorKey = (
-    ["main", "qiraat", "academic", "financial", "social"] as AmirSectorKey[]
+    ["main", "qiraat", "academic", "financial", "social", "dawah", "tarbiyah"] as AmirSectorKey[]
   ).includes(baseKeyRaw as AmirSectorKey)
     ? (baseKeyRaw as AmirSectorKey)
     : "main";
@@ -374,7 +472,7 @@ export function resolveAmirSector(rawSlug?: string): AmirSectorDefinition {
 }
 
 export function listAllAmirSectors(division: GenderDivision): AmirSectorDefinition[] {
-  const keys: AmirSectorKey[] = ["main", "qiraat", "academic", "financial", "social"];
+  const keys: AmirSectorKey[] = ["main", "qiraat", "academic", "financial", "social", "dawah", "tarbiyah"];
   return keys.map((k) => resolveAmirSector(division === "sisters" ? `${k}-s` : k));
 }
 

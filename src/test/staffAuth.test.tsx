@@ -118,6 +118,34 @@ describe("Controlled staff authentication (Amir, Committee, Admin)", () => {
     await waitFor(() => expect(done).toHaveBeenCalledWith("/portal/committee"));
   });
 
+  it("routes a unit-scoped committee officer directly to their assigned committee tab", async () => {
+    mocks.roles.mockResolvedValue({ data: [{ role: "committee" }], error: null });
+    mocks.memberships.mockResolvedValue({
+      data: [
+        {
+          id: "mem-audit",
+          user_id: "verified-user",
+          university_id: "astu",
+          unit_id: "unit-audit",
+          portal_kind: "committee",
+          division: "both",
+          position_role: "general_leader",
+          custom_title: null,
+          permissions: {},
+          is_active: true,
+          portal_units: { slug: "audit", name: "Shura Audit & Compliance Committee" },
+        },
+      ],
+      error: null,
+    });
+
+    const done = vi.fn();
+    render(<CommitteeSignInForm onSignedIn={done} onBusyChange={vi.fn()} />);
+    fill("@audit.lead");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to Committee" }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith("/portal/committee?unit=audit"));
+  });
+
   it("blocks deactivated portal accounts and signs them back out", async () => {
     mocks.roles.mockResolvedValue({ data: [{ role: "amir" }], error: null });
     mocks.profileSingle.mockResolvedValue({ data: { is_active: false }, error: null });

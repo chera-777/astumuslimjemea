@@ -1,1 +1,7 @@
 project_id = "vipijigpdrfhnpbszfql"
+
+[functions.bootstrap-super-admin]
+verify_jwt = false
+
+[functions.prayer-times-cache]
+verify_jwt = false

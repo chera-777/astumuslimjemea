@@ -14,13 +14,18 @@ import {
   Vote,
 } from "lucide-react";
 import {
+  ADMIN_PORTAL_COUNTS,
   buildPortalDirectoryCatalog,
   filterPortalDirectory,
   type PortalDirectoryEntry,
   type PortalDirectoryFilter,
   type PortalDirectoryStatus,
 } from "@/lib/portalDirectory";
-import type { StaffDirectoryMember } from "@/lib/portalDataStore";
+import type {
+  PortalInitStatusRow,
+  PortalUnitRecord,
+  StaffDirectoryMember,
+} from "@/lib/portalDataStore";
 import { cn } from "@/lib/utils";
 
 interface PortalDirectoryProps {
@@ -28,6 +33,9 @@ interface PortalDirectoryProps {
   isSuperAdmin: boolean;
   isAdmin: boolean;
   hasSuperAdminAccount: boolean;
+  initStatusRows?: PortalInitStatusRow[];
+  units?: PortalUnitRecord[];
+  serviceAvailable?: boolean;
   onProvisionPortal?: (entry: PortalDirectoryEntry) => void;
 }
 
@@ -41,10 +49,15 @@ const FILTER_OPTIONS: { key: PortalDirectoryFilter; label: string }[] = [
 ];
 
 const STATUS_STYLE: Record<PortalDirectoryStatus, string> = {
-  Active: "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  "Account not created": "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300",
-  "Access not configured": "border-border bg-secondary/70 text-muted-foreground",
-  "Temporarily unavailable": "border-destructive/40 bg-destructive/10 text-destructive",
+  "Successfully initialized":
+    "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  "Administrator account created":
+    "border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  "Awaiting administrator registration":
+    "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+  "Not initialized": "border-border bg-secondary/70 text-muted-foreground",
+  "Configuration or deployment required":
+    "border-destructive/40 bg-destructive/10 text-destructive",
 };
 
 function categoryIcon(category: PortalDirectoryEntry["category"]) {
@@ -67,6 +80,9 @@ export function PortalDirectory({
   isSuperAdmin,
   isAdmin,
   hasSuperAdminAccount,
+  initStatusRows,
+  units,
+  serviceAvailable,
   onProvisionPortal,
 }: PortalDirectoryProps) {
   const [filter, setFilter] = useState<PortalDirectoryFilter>("all");
@@ -79,8 +95,11 @@ export function PortalDirectory({
         isSuperAdmin,
         isAdmin,
         hasSuperAdminAccount,
+        initStatusRows,
+        units,
+        serviceAvailable,
       }),
-    [roster, isSuperAdmin, isAdmin, hasSuperAdminAccount]
+    [roster, isSuperAdmin, isAdmin, hasSuperAdminAccount, initStatusRows, units, serviceAvailable]
   );
 
   const visibleEntries = useMemo(
@@ -88,8 +107,18 @@ export function PortalDirectory({
     [catalog, filter, query]
   );
 
-  const activeCount = catalog.filter((e) => e.status === "Active").length;
-  const unprovisionedCount = catalog.filter((e) => e.status === "Account not created").length;
+  const adminPortals = catalog.filter((e) => e.isAdministrativePortal);
+  const initializedCount = adminPortals.filter(
+    (e) => e.status === "Successfully initialized"
+  ).length;
+  const createdCount = adminPortals.filter(
+    (e) => e.status === "Administrator account created"
+  ).length;
+  const awaitingCount = adminPortals.filter(
+    (e) =>
+      e.status === "Awaiting administrator registration" ||
+      e.status === "Not initialized"
+  ).length;
 
   return (
     <div className="space-y-4">
@@ -97,34 +126,34 @@ export function PortalDirectory({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card className="border border-border bg-card">
           <CardContent className="p-3.5">
-            <p className="font-body text-xs text-muted-foreground">Registered Portals</p>
+            <p className="font-body text-xs text-muted-foreground">Admin &amp; Leadership Portals</p>
             <p className="font-display text-xl font-bold text-foreground mt-1 tabular-nums">
-              {catalog.length}
+              {ADMIN_PORTAL_COUNTS.totalAdministrative}
             </p>
             <p className="font-body text-[11px] text-muted-foreground mt-0.5">
-              Admin · 10 Sectors · 3 Committees
+              1 Super Admin · 15 Amir Sectors · 5 Committees ({catalog.length} total)
             </p>
           </CardContent>
         </Card>
         <Card className="border border-border bg-card">
           <CardContent className="p-3.5">
-            <p className="font-body text-xs text-muted-foreground">Active Portals</p>
+            <p className="font-body text-xs text-muted-foreground">Successfully Initialized</p>
             <p className="font-display text-xl font-bold text-primary mt-1 tabular-nums">
-              {activeCount}
+              {initializedCount} / {ADMIN_PORTAL_COUNTS.totalAdministrative}
             </p>
             <p className="font-body text-[11px] text-muted-foreground mt-0.5">
-              With active leadership or open access
+              Admin provisioned &amp; sign-in verified
             </p>
           </CardContent>
         </Card>
         <Card className="border border-border bg-card">
           <CardContent className="p-3.5">
-            <p className="font-body text-xs text-muted-foreground">Account Not Created</p>
+            <p className="font-body text-xs text-muted-foreground">Provisioned / Awaiting Setup</p>
             <p className="font-display text-xl font-bold text-amber-600 dark:text-amber-400 mt-1 tabular-nums">
-              {unprovisionedCount}
+              {createdCount} created · {awaitingCount} pending
             </p>
             <p className="font-body text-[11px] text-muted-foreground mt-0.5">
-              Ready for controlled provisioning
+              Ready for first-admin initialization
             </p>
           </CardContent>
         </Card>
@@ -163,7 +192,7 @@ export function PortalDirectory({
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter by sector, role, or feature…"
+            placeholder="Filter by sector, role, or status…"
             aria-label="Filter portal directory"
             className="h-8 pl-8 text-xs"
           />
@@ -221,10 +250,13 @@ export function PortalDirectory({
                     <p className="tabular-nums">
                       <span className="font-semibold text-foreground">Assigned accounts:</span>{" "}
                       {entry.assignedLeads.length > 0
-                        ? `${entry.assignedLeads.join(", ")} (${entry.activeAccountsCount})`
-                        : entry.status === "Active"
+                        ? `${entry.assignedLeads.join(", ")} (${entry.activeAccountsCount} active · ${entry.signedInCount} signed in)`
+                        : entry.status === "Successfully initialized"
                           ? "Active"
                           : "None provisioned yet"}
+                    </p>
+                    <p className="font-mono text-[10px] text-muted-foreground/90">
+                      Route: {entry.route} · Sign-in: {entry.signInRoute}
                     </p>
                   </div>
 
@@ -244,12 +276,12 @@ export function PortalDirectory({
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant={entry.activeAccountsCount === 0 ? "default" : "outline"}
                         onClick={() => onProvisionPortal(entry)}
                         className="h-8 text-xs gap-1.5"
                       >
                         <UserPlus className="h-3.5 w-3.5" />
-                        {entry.activeAccountsCount > 0 ? "Manage Accounts" : "Provision Account"}
+                        {entry.activeAccountsCount > 0 ? "Manage Accounts" : "Create First Admin"}
                       </Button>
                     )}
                   </div>

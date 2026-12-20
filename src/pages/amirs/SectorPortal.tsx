@@ -33,6 +33,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Compass,
   DollarSign,
   FileText,
   GraduationCap,
@@ -42,6 +43,7 @@ import {
   Newspaper,
   Plus,
   Search,
+  Sparkles,
   Star,
   Users,
   type LucideIcon,
@@ -96,6 +98,8 @@ const SECTOR_ICONS: Record<AmirSectorKey, LucideIcon> = {
   academic: GraduationCap,
   financial: DollarSign,
   social: Users,
+  dawah: Compass,
+  tarbiyah: Sparkles,
 };
 
 const ALL_SECTORS: { key: AmirSectorKey; label: string }[] = [
@@ -104,6 +108,8 @@ const ALL_SECTORS: { key: AmirSectorKey; label: string }[] = [
   { key: "academic", label: "Academic" },
   { key: "financial", label: "Financial" },
   { key: "social", label: "Social" },
+  { key: "dawah", label: "Da'wah" },
+  { key: "tarbiyah", label: "Tarbiyah" },
 ];
 
 export default function SectorPortal() {
@@ -899,12 +905,17 @@ export default function SectorPortal() {
               </div>
             )}
 
-            {base.key === "main" && (
+            {(base.key === "main" || base.key === "dawah" || base.key === "tarbiyah") && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <Card className="border border-border bg-card">
                   <CardHeader className="pb-2">
                     <CardTitle className="font-display text-base flex items-center gap-2">
-                      <Newspaper className="h-4 w-4 text-primary" /> Publish Campus News &amp; Liaison Notice
+                      <Newspaper className="h-4 w-4 text-primary" />{" "}
+                      {base.key === "dawah"
+                        ? "Publish Campus Da'wah Halqa & Outreach Notice"
+                        : base.key === "tarbiyah"
+                          ? "Publish Tarbiyah Digest & Media Release"
+                          : "Publish Campus News & Liaison Notice"}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
@@ -913,7 +924,13 @@ export default function SectorPortal() {
                         required
                         value={newsForm.title}
                         onChange={(e) => setNewsForm((p) => ({ ...p, title: e.target.value }))}
-                        placeholder="Official campus announcement headline"
+                        placeholder={
+                          base.key === "dawah"
+                            ? "e.g. Friday Mosque Halqa & Freshman Welcome"
+                            : base.key === "tarbiyah"
+                              ? "e.g. Monthly Murabbi Character Workshop Brief"
+                              : "Official campus announcement headline"
+                        }
                       />
                       <Textarea
                         required

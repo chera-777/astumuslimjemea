@@ -73,7 +73,7 @@ import {
 import { localDateKey, SERVICE_ROLES } from "@/lib/communityManagement";
 import { cn } from "@/lib/utils";
 
-type CommitteeUnitSlug = "election" | "khadim" | "welfare";
+type CommitteeUnitSlug = "election" | "khadim" | "welfare" | "audit" | "ethics";
 
 interface CommitteeGrievance {
   id: string;
@@ -139,14 +139,30 @@ const UNIT_TO_DEFAULT_TAB: Record<CommitteeUnitSlug, string> = {
   election: "elections",
   khadim: "khadims",
   welfare: "grievances",
+  audit: "oversight",
+  ethics: "grievances",
 };
+
+const VALID_COMMITTEE_UNITS: readonly CommitteeUnitSlug[] = [
+  "election",
+  "khadim",
+  "welfare",
+  "audit",
+  "ethics",
+];
+
+function parseCommitteeUnit(raw: string | null): CommitteeUnitSlug {
+  if (raw && (VALID_COMMITTEE_UNITS as readonly string[]).includes(raw)) {
+    return raw as CommitteeUnitSlug;
+  }
+  return "election";
+}
 
 export default function CommitteePortal() {
   const { user, profile, roles, rbac, isSuperAdmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const unitParam = searchParams.get("unit");
-  const initialUnit: CommitteeUnitSlug =
-    unitParam === "khadim" || unitParam === "welfare" ? unitParam : "election";
+  const initialUnit = parseCommitteeUnit(unitParam);
   const [committeeSlug, setCommitteeSlug] = useState<CommitteeUnitSlug>(initialUnit);
   const [activeTab, setActiveTab] = useState<string>(UNIT_TO_DEFAULT_TAB[initialUnit]);
   const [division, setDivision] = useState<GenderDivision>(
@@ -154,9 +170,10 @@ export default function CommitteePortal() {
   );
 
   useEffect(() => {
-    if (unitParam === "election" || unitParam === "khadim" || unitParam === "welfare") {
-      setCommitteeSlug(unitParam);
-      setActiveTab(UNIT_TO_DEFAULT_TAB[unitParam]);
+    if (unitParam && (VALID_COMMITTEE_UNITS as readonly string[]).includes(unitParam)) {
+      const parsed = unitParam as CommitteeUnitSlug;
+      setCommitteeSlug(parsed);
+      setActiveTab(UNIT_TO_DEFAULT_TAB[parsed]);
     }
   }, [unitParam]);
 
@@ -176,8 +193,13 @@ export default function CommitteePortal() {
   const canReturnToDirectory = isSuperAdmin || roles.includes("admin");
   const canManageElections = hasUnitPermission(rbac, "committee", "election", "manage_elections", division);
   const canManageKhadims = hasUnitPermission(rbac, "committee", "khadim", "manage_khadims", division);
-  const canManageGrievances = hasUnitPermission(rbac, "committee", "welfare", "manage_grievances", division);
-  const canReviewReports = hasUnitPermission(rbac, "committee", "welfare", "review_reports", division) || canManageElections;
+  const canManageGrievances =
+    hasUnitPermission(rbac, "committee", "welfare", "manage_grievances", division) ||
+    hasUnitPermission(rbac, "committee", "ethics", "manage_grievances", division);
+  const canReviewReports =
+    hasUnitPermission(rbac, "committee", "welfare", "review_reports", division) ||
+    hasUnitPermission(rbac, "committee", "audit", "review_reports", division) ||
+    canManageElections;
 
   const [elections, setElections] = useState<IntegratedElection[]>([]);
   const [volunteers, setVolunteers] = useState(INITIAL_VOLUNTEERS);
@@ -646,6 +668,8 @@ export default function CommitteePortal() {
                 { slug: "election", label: "Election & Shura" },
                 { slug: "khadim", label: "Khadim Service" },
                 { slug: "welfare", label: "Grievance & Oversight" },
+                { slug: "audit", label: "Shura Audit & Compliance" },
+                { slug: "ethics", label: "Ethics & Arbitration" },
               ] as const
             ).map((u) => (
               <Button

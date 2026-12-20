@@ -495,6 +495,7 @@ USING (
 );
 
 DROP POLICY IF EXISTS "Users and admins can insert audit logs" ON public.verification_audit_logs;
+DROP POLICY IF EXISTS "Owners and admins insert own verification audit logs" ON public.verification_audit_logs;
 CREATE POLICY "Owners and admins insert own verification audit logs"
 ON public.verification_audit_logs FOR INSERT TO authenticated
 WITH CHECK (

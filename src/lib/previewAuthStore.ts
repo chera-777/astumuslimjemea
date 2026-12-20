@@ -20,6 +20,7 @@ export interface PreviewAuthAccount {
   roles: string[];
   isSuperAdmin: boolean;
   isActive: boolean;
+  hasSignedIn?: boolean;
   memberships: UnitMembershipRecord[];
   createdAt: string;
 }
@@ -218,6 +219,7 @@ export async function bootstrapPreviewSuperAdmin(params: {
     roles: ["super_admin", "admin", "amir", "committee", "student"],
     isSuperAdmin: true,
     isActive: true,
+    hasSignedIn: true,
     memberships: [],
     createdAt: new Date().toISOString(),
   };
@@ -284,6 +286,7 @@ export async function upsertPreviewStaffCredential(params: {
       roles: Array.from(new Set(["student", ...params.roles])),
       isSuperAdmin: false,
       isActive: true,
+      hasSignedIn: false,
       memberships: [params.membership],
       createdAt: new Date().toISOString(),
     });
@@ -330,10 +333,30 @@ export async function signInPreviewStaff(
     throw new Error("Invalid email/username or password.");
   }
 
+  const nextAccounts = accounts.map((a) =>
+    a.id === account.id ? { ...a, hasSignedIn: true } : a
+  );
+  writePreviewAccounts(nextAccounts);
+
   const storage = getStorage();
   storage?.setItem(PREVIEW_AUTH_SESSION_KEY, JSON.stringify({ userId: account.id }));
   notifyPreviewAuthChanged();
-  return buildSessionPayload(account);
+  return buildSessionPayload({ ...account, hasSignedIn: true });
+}
+
+export async function updatePreviewPassword(userId: string, newPassword: string): Promise<boolean> {
+  if (newPassword.length < 8) {
+    throw new Error("Password must be at least 8 characters long.");
+  }
+  const accounts = readPreviewAccounts();
+  const target = accounts.find((a) => a.id === userId);
+  if (!target) return false;
+  const salt = randomHex(16);
+  const passwordHash = await hashPasswordWithSalt(newPassword, salt);
+  writePreviewAccounts(
+    accounts.map((a) => (a.id === userId ? { ...a, salt, passwordHash } : a))
+  );
+  return true;
 }
 
 export function getPreviewSession(): PreviewSessionPayload | null {

@@ -16,8 +16,6 @@ import {
   signInPreviewStaff,
 } from "@/lib/previewAuthStore";
 
-import { untypedSupabase } from "@/integrations/supabase/untyped";
-
 const supabase = supabaseModule.supabase;
 const isPreviewSandbox = () =>
   Object.prototype.hasOwnProperty.call(supabaseModule, "isSupabaseConfigured") &&
@@ -26,6 +24,21 @@ const isSupabaseExplicitlyReady = () =>
   Object.prototype.hasOwnProperty.call(supabaseModule, "isSupabaseConfigured") &&
   (supabaseModule as { isSupabaseConfigured?: boolean }).isSupabaseConfigured === true;
 
+async function extractFunctionError(fnErr: unknown): Promise<string> {
+  if (fnErr && typeof fnErr === "object" && "context" in fnErr) {
+    const ctx = (fnErr as { context?: Response }).context;
+    if (ctx && typeof ctx.json === "function") {
+      try {
+        const body = (await ctx.clone().json()) as { error?: string };
+        if (body?.error) return body.error;
+      } catch {
+        // Ignore JSON parse fallback
+      }
+    }
+  }
+  return fnErr instanceof Error ? fnErr.message : "Request failed.";
+}
+
 async function resolveIdentifierToEmail(rawIdentifier: string): Promise<string> {
   const trimmed = rawIdentifier.trim();
   if (!trimmed) throw new Error("Enter your assigned email or username.");
@@ -33,7 +46,7 @@ async function resolveIdentifierToEmail(rawIdentifier: string): Promise<string> 
     return trimmed.toLowerCase();
   }
   try {
-    const { data, error } = await untypedSupabase.rpc("resolve_staff_login_email", {
+    const { data, error } = await supabase.rpc("resolve_staff_login_email", {
       _identifier: trimmed,
     });
     if (!error && typeof data === "string" && data.includes("@")) {
@@ -88,7 +101,7 @@ function StaffCredentialsForm({
           portal === "amir" && !session.roles.includes("admin") && !session.roles.includes("super_admin")
             ? portalHome(["amir"], session.memberships)
             : portal === "committee" && !session.roles.includes("admin") && !session.roles.includes("super_admin")
-              ? "/portal/committee"
+              ? portalHome(["committee"], session.memberships)
               : portalHome(session.roles, session.memberships);
         onSignedIn(targetPath);
         return;
@@ -130,7 +143,7 @@ function StaffCredentialsForm({
       let loadedMemberships: UnitMembershipRecord[] = [];
       try {
         const [profRes, memRes] = await Promise.all([
-          untypedSupabase.from("profiles").select("is_active, is_super_admin").eq("id", user.id).maybeSingle(),
+          supabase.from("profiles").select("is_active, is_super_admin").eq("id", user.id).maybeSingle(),
           supabase
             .from("unit_memberships")
             .select("id, user_id, university_id, unit_id, portal_kind, division, position_role, custom_title, permissions, is_active, portal_units(slug, name)")
@@ -181,7 +194,7 @@ function StaffCredentialsForm({
         portal === "amir" && !roles.includes("admin") && !roles.includes("super_admin")
           ? portalHome(["amir"], loadedMemberships)
           : portal === "committee" && !roles.includes("admin") && !roles.includes("super_admin")
-            ? "/portal/committee"
+            ? portalHome(["committee"], loadedMemberships)
             : portalHome(roles, loadedMemberships);
 
       onSignedIn(targetPath);
@@ -283,10 +296,12 @@ function StaffCredentialsForm({
 }
 
 function FirstRunSuperAdminSetupForm({
+  secretRequired,
   onInitialized,
   onCancel,
   onBusyChange,
 }: {
+  secretRequired: boolean;
   onInitialized: (path: string) => void;
   onCancel: () => void;
   onBusyChange: (busy: boolean) => void;
@@ -296,6 +311,7 @@ function FirstRunSuperAdminSetupForm({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [bootstrapSecret, setBootstrapSecret] = useState("");
+  const [showSecretField, setShowSecretField] = useState(secretRequired);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -331,7 +347,9 @@ function FirstRunSuperAdminSetupForm({
           bootstrapSecret: bootstrapSecret.trim() || undefined,
         },
       });
-      if (fnErr) throw fnErr;
+      if (fnErr) {
+        throw new Error(await extractFunctionError(fnErr));
+      }
       if (data?.error) throw new Error(data.error);
 
       const { error: signInErr } = await supabase.auth.signInWithPassword({
@@ -427,20 +445,31 @@ function FirstRunSuperAdminSetupForm({
         </div>
       </div>
 
-      {!isPreviewSandbox() && (
+      {!isPreviewSandbox() && (showSecretField ? (
         <div className="space-y-1">
-          <Label htmlFor="sa-secret" className="text-xs">Bootstrap Secret (if configured on server)</Label>
+          <Label htmlFor="sa-secret" className="text-xs">
+            Bootstrap Secret {secretRequired ? "(required by server)" : "(optional)"}
+          </Label>
           <Input
             id="sa-secret"
             type="password"
+            required={secretRequired}
             value={bootstrapSecret}
             onChange={(e) => setBootstrapSecret(e.target.value)}
-            placeholder="Optional Edge Function secret"
+            placeholder={secretRequired ? "Enter server bootstrap secret" : "Optional Edge Function secret"}
             disabled={busy}
             className="h-9 text-xs"
           />
         </div>
-      )}
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowSecretField(true)}
+          className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          Have a server bootstrap secret?
+        </button>
+      ))}
 
       {error && (
         <p role="alert" className="text-xs text-destructive break-words">
@@ -486,6 +515,7 @@ export function StaffAuthDialog({
   const [portal, setPortal] = useState<StaffPortal>(defaultPortal);
   const [busy, setBusy] = useState(false);
   const [superAdminExists, setSuperAdminExists] = useState<boolean>(true);
+  const [secretRequired, setSecretRequired] = useState<boolean>(false);
   const [backendSetupNotice, setBackendSetupNotice] = useState<string | null>(null);
   const [showBootstrap, setShowBootstrap] = useState(false);
   const navigate = useNavigate();
@@ -501,22 +531,48 @@ export function StaffAuthDialog({
 
     if (isPreviewSandbox()) {
       setSuperAdminExists(hasPreviewSuperAdmin());
+      setSecretRequired(false);
       return;
     }
-    if (isSupabaseExplicitlyReady() && typeof supabase?.rpc === "function") {
+    if (isSupabaseExplicitlyReady()) {
       void (async () => {
         try {
-          const { data, error } = await untypedSupabase.rpc("has_super_admin");
-          if (!error && typeof data === "boolean") {
-            setSuperAdminExists(data);
-          } else if (error) {
-            setBackendSetupNotice(
-              "First-run Master Super Admin setup requires deploying the latest Supabase migration and Edge Functions."
-            );
+          if (typeof supabase?.rpc === "function") {
+            const { data: rpcHas, error: rpcErr } = await supabase.rpc("has_super_admin");
+            if (!rpcErr && typeof rpcHas === "boolean") {
+              setSuperAdminExists(rpcHas);
+              if (typeof supabase?.functions?.invoke === "function") {
+                const { data: fnData, error: fnErr } = await supabase.functions.invoke(
+                  "bootstrap-super-admin",
+                  { body: { action: "status" } }
+                );
+                if (!fnErr && fnData && typeof fnData === "object") {
+                  const status = fnData as {
+                    schemaReady?: boolean;
+                    hasSuperAdmin?: boolean;
+                    secretRequired?: boolean;
+                    error?: string | null;
+                  };
+                  if (typeof status.hasSuperAdmin === "boolean") {
+                    setSuperAdminExists(status.hasSuperAdmin);
+                  }
+                  setSecretRequired(Boolean(status.secretRequired));
+                  if (status.schemaReady === false && status.error) {
+                    setBackendSetupNotice(status.error);
+                  }
+                }
+              }
+              return;
+            }
           }
-        } catch {
+          setSuperAdminExists(false);
           setBackendSetupNotice(
-            "First-run Master Super Admin setup requires deploying the latest Supabase migration and Edge Functions."
+            "Database migrations (Dec 15–17) and updated Edge Functions must be pushed to Supabase before live Master Super Admin registration can complete."
+          );
+        } catch {
+          setSuperAdminExists(false);
+          setBackendSetupNotice(
+            "First-run Master Super Admin setup requires deploying the latest Supabase migrations and Edge Functions."
           );
         }
       })();
@@ -601,6 +657,7 @@ export function StaffAuthDialog({
             <TabsContent value="admin" className="space-y-2">
               {showBootstrap ? (
                 <FirstRunSuperAdminSetupForm
+                  secretRequired={secretRequired}
                   onInitialized={signedIn}
                   onCancel={() => setShowBootstrap(false)}
                   onBusyChange={setBusy}

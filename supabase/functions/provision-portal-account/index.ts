@@ -1,9 +1,10 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
 type PortalKind = "amir_sector" | "committee";
@@ -20,6 +21,28 @@ type PositionRole =
 
 const MAX_AMIR_LEADERSHIP_ACCOUNTS = 15;
 const PRIMARY_COMMITTEE_ACCOUNTS = 5;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const DEFAULT_PORTAL_UNITS: Array<{
+  portal_kind: PortalKind;
+  slug: string;
+  name: string;
+  description: string;
+  sort_order: number;
+}> = [
+  { portal_kind: "amir_sector", slug: "main", name: "Main Sector", description: "Overall leadership, cross-sector coordination, university liaison, and community vision.", sort_order: 1 },
+  { portal_kind: "amir_sector", slug: "qiraat", name: "Qira'at Sector", description: "Qur'an recitation circles, tajweed coaching, hifz competitions, and Zikr challenges.", sort_order: 2 },
+  { portal_kind: "amir_sector", slug: "academic", name: "Academic Sector", description: "Senior-freshman tutoring schedules, study materials, exam calendars, and mentoring.", sort_order: 3 },
+  { portal_kind: "amir_sector", slug: "financial", name: "Financial Sector", description: "Sadaqah & Zakat campaigns, meal card subsidies, scholarships, and open financial ledger.", sort_order: 4 },
+  { portal_kind: "amir_sector", slug: "social", name: "Social Sector", description: "Halal social events, lost-and-found recovery, dorm welfare, and peer well-being.", sort_order: 5 },
+  { portal_kind: "amir_sector", slug: "dawah", name: "Da'wah & Outreach Sector", description: "Campus da'wah campaigns, new-Muslim care, mosque halqas, and inter-campus outreach.", sort_order: 6 },
+  { portal_kind: "amir_sector", slug: "tarbiyah", name: "Tarbiyah & Media Sector", description: "Character mentoring circles, campus media publishing, ethics workshops, and digital storytelling.", sort_order: 7 },
+  { portal_kind: "committee", slug: "election", name: "Election & Shura Committee", description: "Annual sector nominations, verified anonymous balloting, vote tallying, and council resolutions.", sort_order: 1 },
+  { portal_kind: "committee", slug: "khadim", name: "Khadim Service Committee", description: "Ramadan & regular volunteer approvals, fair randomized shift generation, and dining hall coordination.", sort_order: 2 },
+  { portal_kind: "committee", slug: "welfare", name: "Grievance & Oversight Committee", description: "Confidential grievance intake, halal privacy audits, and sector report sign-offs.", sort_order: 3 },
+  { portal_kind: "committee", slug: "audit", name: "Shura Audit & Compliance Committee", description: "Independent ledger inspection, subsidy auditing, and cross-sector policy compliance checks.", sort_order: 4 },
+  { portal_kind: "committee", slug: "ethics", name: "Ethics & Arbitration Committee", description: "Conflict mediation, leadership code-of-conduct review, and campus harmony arbitration.", sort_order: 5 },
+];
 
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -33,6 +56,75 @@ function generateSecureTempPassword(): string {
   const bytes = new Uint8Array(14);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
+async function resolveUniversityUuid(
+  adminClient: SupabaseClient,
+  rawUniversityId: string
+): Promise<string | null> {
+  const trimmed = rawUniversityId.trim();
+  if (UUID_REGEX.test(trimmed)) {
+    const { data } = await adminClient
+      .from("universities")
+      .select("id")
+      .eq("id", trimmed)
+      .maybeSingle();
+    if (data?.id) return data.id as string;
+  }
+
+  const lookupShort = (trimmed || "ASTU").toUpperCase();
+  const { data: matched } = await adminClient
+    .from("universities")
+    .select("id")
+    .ilike("short_name", lookupShort)
+    .limit(1)
+    .maybeSingle();
+  if (matched?.id) return matched.id as string;
+
+  const { data: fallback } = await adminClient
+    .from("universities")
+    .select("id")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return (fallback?.id as string | undefined) ?? null;
+}
+
+async function ensurePortalUnit(
+  adminClient: SupabaseClient,
+  universityUuid: string,
+  portalKind: PortalKind,
+  slug: string
+) {
+  const { data: existing } = await adminClient
+    .from("portal_units")
+    .select("id")
+    .eq("university_id", universityUuid)
+    .eq("portal_kind", portalKind)
+    .eq("slug", slug)
+    .maybeSingle();
+  if (existing) return existing;
+
+  const def = DEFAULT_PORTAL_UNITS.find((u) => u.portal_kind === portalKind && u.slug === slug);
+  if (!def) return null;
+
+  const { data: created } = await adminClient
+    .from("portal_units")
+    .upsert(
+      {
+        university_id: universityUuid,
+        portal_kind: def.portal_kind,
+        slug: def.slug,
+        name: def.name,
+        description: def.description,
+        sort_order: def.sort_order,
+        is_active: true,
+      },
+      { onConflict: "university_id,portal_kind,slug" }
+    )
+    .select("id")
+    .single();
+  return created ?? null;
 }
 
 serve(async (req) => {
@@ -81,7 +173,11 @@ serve(async (req) => {
     const isGeneralAmir = isSuperAdmin || (callerMemberships ?? []).some((m) => m.position_role === "general_amir");
     const body = await req.json();
     const action = String(body.action ?? "");
-    const universityId = String(body.universityId ?? callerProfile?.university_id ?? "astu");
+    const rawUniversityId = String(body.universityId ?? callerProfile?.university_id ?? "ASTU");
+    const universityId = await resolveUniversityUuid(adminClient, rawUniversityId);
+    if (!universityId) {
+      return jsonResponse({ error: "Unable to resolve target university record." }, 400);
+    }
 
     // Helper: enforce caller authority over a target unit & leadership tier
     const assertCanManageTarget = (
@@ -117,6 +213,31 @@ serve(async (req) => {
     };
 
     // ------------------------------------------------------------------------
+    // ACTION 0: Ensure all default Amir & Committee units exist for university
+    // ------------------------------------------------------------------------
+    if (action === "ensure_default_units") {
+      if (!isAdmin && !isGeneralAmir) {
+        return jsonResponse({ error: "Only Admins or General Amir may initialize portal units." }, 403);
+      }
+      const rows = DEFAULT_PORTAL_UNITS.map((u) => ({
+        university_id: universityId,
+        portal_kind: u.portal_kind,
+        slug: u.slug,
+        name: u.name,
+        description: u.description,
+        sort_order: u.sort_order,
+        is_active: true,
+      }));
+      const { error: seedErr } = await adminClient
+        .from("portal_units")
+        .upsert(rows, { onConflict: "university_id,portal_kind,slug" });
+      if (seedErr) {
+        return jsonResponse({ error: seedErr.message }, 500);
+      }
+      return jsonResponse({ ok: true, count: rows.length, universityId });
+    }
+
+    // ------------------------------------------------------------------------
     // ACTION A: Provision brand-new controlled Amir/Committee account
     // ------------------------------------------------------------------------
     if (action === "create_staff_account") {
@@ -139,14 +260,7 @@ serve(async (req) => {
         return jsonResponse({ error: "Full name and assigned email are required." }, 400);
       }
 
-      const { data: unitRow } = await adminClient
-        .from("portal_units")
-        .select("id")
-        .eq("university_id", universityId)
-        .eq("portal_kind", portalKind)
-        .eq("slug", unitSlug)
-        .maybeSingle();
-
+      const unitRow = await ensurePortalUnit(adminClient, universityId, portalKind, unitSlug);
       if (!unitRow) {
         return jsonResponse({ error: `Target unit '${unitSlug}' was not found.` }, 404);
       }
@@ -220,7 +334,7 @@ serve(async (req) => {
       const newUserId = createdAuth.user.id;
 
       // Ensure profile record exists & is active + verified
-      await adminClient.from("profiles").upsert({
+      const { error: profileErr } = await adminClient.from("profiles").upsert({
         id: newUserId,
         full_name: fullName,
         username,
@@ -232,15 +346,25 @@ serve(async (req) => {
         is_active: true,
       });
 
+      if (profileErr) {
+        await adminClient.auth.admin.deleteUser(newUserId);
+        return jsonResponse({ error: profileErr.message }, 400);
+      }
+
       // Grant portal app_role ('amir' or 'committee') + 'student'
       const appRole = portalKind === "committee" ? "committee" : "amir";
-      await adminClient.from("user_roles").upsert(
+      const { error: roleErr } = await adminClient.from("user_roles").upsert(
         [
           { user_id: newUserId, role: "student" },
           { user_id: newUserId, role: appRole },
         ],
         { onConflict: "user_id,role" }
       );
+
+      if (roleErr) {
+        await adminClient.auth.admin.deleteUser(newUserId);
+        return jsonResponse({ error: roleErr.message }, 400);
+      }
 
       // Replace single-slot leader if appointing general_leader or deputy_leader
       if (positionRole === "general_leader" || positionRole === "deputy_leader") {
@@ -271,6 +395,7 @@ serve(async (req) => {
         .single();
 
       if (memErr) {
+        await adminClient.auth.admin.deleteUser(newUserId);
         return jsonResponse({ error: memErr.message }, 400);
       }
 
@@ -293,9 +418,11 @@ serve(async (req) => {
       return jsonResponse({
         ok: true,
         userId: newUserId,
+        email,
+        username,
         membership,
         recoveryLink: linkData?.properties?.action_link ?? null,
-        temporaryPassword: typeof body.initialPassword === "string" ? null : initialPassword,
+        temporaryPassword: typeof body.initialPassword === "string" && body.initialPassword.length >= 8 ? null : initialPassword,
       });
     }
 
@@ -311,14 +438,7 @@ serve(async (req) => {
       const customTitle = body.customTitle ? String(body.customTitle).trim() : null;
       const permissions = (body.permissions && typeof body.permissions === "object") ? body.permissions : {};
 
-      const { data: unitRow } = await adminClient
-        .from("portal_units")
-        .select("id")
-        .eq("university_id", universityId)
-        .eq("portal_kind", portalKind)
-        .eq("slug", unitSlug)
-        .maybeSingle();
-
+      const unitRow = await ensurePortalUnit(adminClient, universityId, portalKind, unitSlug);
       if (!unitRow || !targetUserId) {
         return jsonResponse({ error: "Valid target user and portal unit are required." }, 400);
       }
