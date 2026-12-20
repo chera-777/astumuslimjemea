@@ -9,6 +9,11 @@ import { communityRepository } from "@/features/community/mockRepository";
 import { assertCommitteeAccess, CommitteeAccessError } from "@/features/community/committeeAccess";
 import { getPushProviderStatus } from "@/features/community/notifications";
 
+vi.mock("@/integrations/supabase/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/integrations/supabase/client")>();
+  return { ...actual, isSupabaseConfigured: false };
+});
+
 // Mock scrollIntoView for jsdom
 window.HTMLElement.prototype.scrollIntoView = vi.fn();
 

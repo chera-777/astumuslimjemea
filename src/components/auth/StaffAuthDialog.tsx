@@ -16,6 +16,8 @@ import {
   signInPreviewStaff,
 } from "@/lib/previewAuthStore";
 
+import { untypedSupabase } from "@/integrations/supabase/untyped";
+
 const supabase = supabaseModule.supabase;
 const isPreviewSandbox = () =>
   Object.prototype.hasOwnProperty.call(supabaseModule, "isSupabaseConfigured") &&
@@ -31,7 +33,7 @@ async function resolveIdentifierToEmail(rawIdentifier: string): Promise<string> 
     return trimmed.toLowerCase();
   }
   try {
-    const { data, error } = await supabase.rpc("resolve_staff_login_email", {
+    const { data, error } = await untypedSupabase.rpc("resolve_staff_login_email", {
       _identifier: trimmed,
     });
     if (!error && typeof data === "string" && data.includes("@")) {
@@ -128,7 +130,7 @@ function StaffCredentialsForm({
       let loadedMemberships: UnitMembershipRecord[] = [];
       try {
         const [profRes, memRes] = await Promise.all([
-          supabase.from("profiles").select("is_active, is_super_admin").eq("id", user.id).maybeSingle(),
+          untypedSupabase.from("profiles").select("is_active, is_super_admin").eq("id", user.id).maybeSingle(),
           supabase
             .from("unit_memberships")
             .select("id, user_id, university_id, unit_id, portal_kind, division, position_role, custom_title, permissions, is_active, portal_units(slug, name)")
@@ -504,7 +506,7 @@ export function StaffAuthDialog({
     if (isSupabaseExplicitlyReady() && typeof supabase?.rpc === "function") {
       void (async () => {
         try {
-          const { data, error } = await supabase.rpc("has_super_admin");
+          const { data, error } = await untypedSupabase.rpc("has_super_admin");
           if (!error && typeof data === "boolean") {
             setSuperAdminExists(data);
           } else if (error) {

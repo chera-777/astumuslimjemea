@@ -185,7 +185,7 @@ export class SupabaseCommunityRepository implements ICommunityRepository {
       users[row.id] = {
         id: row.id,
         fullName: row.full_name,
-        username: row.username.startsWith("@") ? row.username : `@${row.username}`,
+        username: row.username ? (row.username.startsWith("@") ? row.username : `@${row.username}`) : `@member_${row.id.slice(0, 8)}`,
         bio: row.bio,
         department: row.department,
         batchYear: row.batch_year,
@@ -258,9 +258,12 @@ export class SupabaseCommunityRepository implements ICommunityRepository {
         };
       }
 
-      const attachments = Array.isArray(row.attachments)
-        ? (row.attachments as unknown as MessageAttachment[])
-        : undefined;
+      const storedAttachments = Array.isArray(row.attachments) ? (row.attachments as unknown as MessageAttachment[]) : [];
+      const attachments = await Promise.all(storedAttachments.map(async attachment => {
+        if (!attachment.storagePath) return attachment;
+        const { data, error } = await this.client.storage.from("community-attachments").createSignedUrl(attachment.storagePath, 3600);
+        return { ...attachment, url: error ? undefined : data?.signedUrl };
+      }));
 
       const forwardedFrom =
         row.forwarded_from && typeof row.forwarded_from === "object"
@@ -420,9 +423,9 @@ export class SupabaseCommunityRepository implements ICommunityRepository {
 
     if (uploadErr) throw uploadErr;
 
-    const { data: pub } = this.client.storage
-      .from("community-attachments")
-      .getPublicUrl(objectPath);
+    const { data: signed, error: signedError } = await this.client.storage
+      .from("community-attachments").createSignedUrl(objectPath, 3600);
+    if (signedError) throw signedError;
 
     const inferredType =
       meta?.type ??
@@ -438,7 +441,8 @@ export class SupabaseCommunityRepository implements ICommunityRepository {
       id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: inferredType,
       name: rawName,
-      url: pub.publicUrl,
+      storagePath: objectPath,
+      url: signed.signedUrl,
       sizeBytes: file.size,
       mimeType,
       ...(meta?.durationSec !== undefined ? { durationSec: meta.durationSec } : {}),

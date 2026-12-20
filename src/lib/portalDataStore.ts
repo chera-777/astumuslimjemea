@@ -811,7 +811,7 @@ export async function publishPortalNews(params: {
 // ============================================================================
 // 8. COMMITTEE ELECTIONS <-> STUDENT /governance (Verified Anonymous Voting)
 // ============================================================================
-export type ElectionPhaseSlug = "nominations_open" | "shortlisted" | "voting_open" | "results_published";
+export type ElectionPhaseSlug = "closed" | "nominations_open" | "shortlisted" | "voting_open" | "results_published";
 
 export interface IntegratedCandidate {
   id: string;
@@ -834,222 +834,48 @@ export interface IntegratedElection {
   candidates: IntegratedCandidate[];
 }
 
-const DEFAULT_ELECTIONS: IntegratedElection[] = [
-  {
-    id: "el-main-b",
-    sector_slug: "main",
-    title: "Main Sector Amir",
-    division: "brothers",
-    voting_date: "2026-04-15",
-    phase: "voting_open",
-    candidates: [
-      { id: "c1", election_id: "el-main-b", full_name: "Br. Ahmed M.", department: "Electrical Eng.", manifesto: "Strong leadership, 3 yrs in committee", verified_identity: true, is_shortlisted: true, vote_count: 148 },
-      { id: "c2", election_id: "el-main-b", full_name: "Br. Yusuf K.", department: "Software Eng.", manifesto: "Active in halaqas & mentoring", verified_identity: true, is_shortlisted: true, vote_count: 121 },
-    ],
-  },
-  {
-    id: "el-qiraat-b",
-    sector_slug: "qiraat",
-    title: "Qira'at Sector Amir",
-    division: "brothers",
-    voting_date: "2026-04-15",
-    phase: "shortlisted",
-    candidates: [
-      { id: "c3", election_id: "el-qiraat-b", full_name: "Br. Salim H.", department: "Applied Physics", manifesto: "Tajweed coaching & freshman circle expansion", verified_identity: true, is_shortlisted: true, vote_count: 0 },
-      { id: "c4", election_id: "el-qiraat-b", full_name: "Br. Bilal O.", department: "Civil Eng.", manifesto: "Structured Hifz mentorship brackets", verified_identity: true, is_shortlisted: true, vote_count: 0 },
-    ],
-  },
-  {
-    id: "el-main-s",
-    sector_slug: "main",
-    title: "Main Sector Amirah",
-    division: "sisters",
-    voting_date: "2026-04-15",
-    phase: "voting_open",
-    candidates: [
-      { id: "c5", election_id: "el-main-s", full_name: "Sr. Fatima A.", department: "Software Eng.", manifesto: "Sisters leadership & quiet wing expansion", verified_identity: true, is_shortlisted: true, vote_count: 112 },
-      { id: "c6", election_id: "el-main-s", full_name: "Sr. Halima N.", department: "Architecture", manifesto: "Freshman sisters mentorship & welfare", verified_identity: true, is_shortlisted: true, vote_count: 95 },
-    ],
-  },
-  {
-    id: "el-fin-s",
-    sector_slug: "financial",
-    title: "Financial Sector Amirah",
-    division: "sisters",
-    voting_date: "2026-04-20",
-    phase: "nominations_open",
-    candidates: [
-      { id: "c7", election_id: "el-fin-s", full_name: "Sr. Maryam S.", department: "Economics", manifesto: "Confidential scholarship & meal aid transparency", verified_identity: true, is_shortlisted: true, vote_count: 0 },
-    ],
-  },
-];
-
 export async function fetchElectionsWithCandidates(universityId?: string | null): Promise<IntegratedElection[]> {
-  if (isSupabaseConfigured && universityId) {
-    const [{ data: els, error }, { data: cands }] = await Promise.all([
-      untypedSupabase.from("elections").select("*").eq("university_id", universityId).order("voting_date", { ascending: true }),
-      untypedSupabase.from("election_candidates").select("*"),
-    ]);
-    if (!error && els && els.length > 0) {
-      return els.map((e) => ({
-        id: e.id,
-        sector_slug: e.sector_slug,
-        title: e.title,
-        division: e.division as GenderDivision,
-        voting_date: e.voting_date,
-        phase: e.phase as ElectionPhaseSlug,
-        candidates: ((cands ?? []) as IntegratedCandidate[]).filter((c) => c.election_id === e.id),
-      }));
-    }
-  }
-  return readLocal<IntegratedElection[]>("astu:elections", DEFAULT_ELECTIONS);
+  if (!isSupabaseConfigured || !universityId) return [];
+  const [{ data: els, error }, { data: cands, error: candidateError }] = await Promise.all([
+    supabase.from("elections").select("*").eq("university_id", universityId).order("voting_date", { ascending: true }),
+    supabase.from("election_candidates").select("*"),
+  ]);
+  if (error || candidateError) throw error || candidateError;
+  return (els ?? []).map(e => ({ ...e, division: e.division as GenderDivision, phase: e.phase as ElectionPhaseSlug,
+    candidates: (cands ?? []).filter(c => c.election_id === e.id) }));
 }
 
-export async function saveElection(params: {
-  universityId: string;
-  sectorSlug: string;
-  title: string;
-  division: GenderDivision;
-  votingDate: string;
-  createdBy?: string | null;
-}): Promise<IntegratedElection> {
-  if (isSupabaseConfigured) {
-    const { data, error } = await untypedSupabase
-      .from("elections")
-      .insert({
-        university_id: params.universityId,
-        sector_slug: params.sectorSlug,
-        title: params.title,
-        division: params.division,
-        voting_date: params.votingDate,
-        phase: "nominations_open",
-        created_by: params.createdBy ?? null,
-      })
-      .select("*")
-      .single();
-    if (!error && data) {
-      emitSync("elections");
-      return {
-        id: data.id,
-        sector_slug: data.sector_slug,
-        title: data.title,
-        division: data.division as GenderDivision,
-        voting_date: data.voting_date,
-        phase: data.phase as ElectionPhaseSlug,
-        candidates: [],
-      };
-    }
-  }
-  const el: IntegratedElection = {
-    id: `el-${Date.now()}`,
-    sector_slug: params.sectorSlug,
-    title: params.title,
-    division: params.division,
-    voting_date: params.votingDate,
-    phase: "nominations_open",
-    candidates: [],
-  };
-  const current = readLocal<IntegratedElection[]>("astu:elections", DEFAULT_ELECTIONS);
-  writeLocal("astu:elections", [el, ...current], "elections");
-  return el;
+export async function saveElection(params: { universityId: string; sectorSlug: string; title: string; division: GenderDivision; votingDate: string; createdBy?: string | null }): Promise<IntegratedElection> {
+  if (!isSupabaseConfigured) throw new Error("Sign in to save an election.");
+  const { data, error } = await supabase.from("elections").insert({ university_id: params.universityId, sector_slug: params.sectorSlug,
+    title: params.title, division: params.division, voting_date: params.votingDate, election_year: Number(params.votingDate.slice(0, 4)), phase: "nominations_open", created_by: params.createdBy ?? null }).select("*").single();
+  if (error) throw error;
+  emitSync("elections");
+  return { ...data, division: data.division as GenderDivision, phase: data.phase as ElectionPhaseSlug, candidates: [] };
 }
 
-export async function addElectionCandidate(params: {
-  electionId: string;
-  fullName: string;
-  department: string;
-  manifesto: string;
-}): Promise<IntegratedCandidate> {
-  if (isSupabaseConfigured) {
-    const { data, error } = await untypedSupabase
-      .from("election_candidates")
-      .insert({
-        election_id: params.electionId,
-        full_name: params.fullName,
-        department: params.department,
-        manifesto: params.manifesto,
-        verified_identity: true,
-        is_shortlisted: true,
-      })
-      .select("*")
-      .single();
-    if (!error && data) {
-      emitSync("elections");
-      return data as IntegratedCandidate;
-    }
-  }
-  const cand: IntegratedCandidate = {
-    id: `cand-${Date.now()}`,
-    election_id: params.electionId,
-    full_name: params.fullName,
-    department: params.department,
-    manifesto: params.manifesto,
-    verified_identity: true,
-    is_shortlisted: true,
-    vote_count: 0,
-  };
-  const current = readLocal<IntegratedElection[]>("astu:elections", DEFAULT_ELECTIONS);
-  writeLocal(
-    "astu:elections",
-    current.map((e) => (e.id === params.electionId ? { ...e, candidates: [...e.candidates, cand] } : e)),
-    "elections"
-  );
-  return cand;
+export async function addElectionCandidate(params: { electionId: string; fullName: string; department: string; manifesto: string }): Promise<IntegratedCandidate> {
+  if (!isSupabaseConfigured) throw new Error("Sign in to nominate a candidate.");
+  const { data, error } = await supabase.from("election_candidates").insert({ election_id: params.electionId,
+    full_name: params.fullName, department: params.department, manifesto: params.manifesto,
+    verified_identity: false, is_shortlisted: false }).select("*").single();
+  if (error) throw error;
+  emitSync("elections");
+  return data;
 }
 
 export async function updateElectionPhase(electionId: string, nextPhase: ElectionPhaseSlug) {
-  if (isSupabaseConfigured) {
-    const { error } = await untypedSupabase.from("elections").update({ phase: nextPhase }).eq("id", electionId);
-    if (!error) {
-      emitSync("elections");
-      return;
-    }
-  }
-  const current = readLocal<IntegratedElection[]>("astu:elections", DEFAULT_ELECTIONS);
-  writeLocal("astu:elections", current.map((e) => (e.id === electionId ? { ...e, phase: nextPhase } : e)), "elections");
+  if (!isSupabaseConfigured) throw new Error("Sign in to update an election.");
+  const { error } = await supabase.from("elections").update({ phase: nextPhase }).eq("id", electionId).select("id").single();
+  if (error) throw error;
+  emitSync("elections");
 }
 
-export async function castVerifiedVote(params: {
-  electionId: string;
-  candidateId: string;
-  userId?: string | null;
-}): Promise<{ ok: boolean; error?: string }> {
-  if (isSupabaseConfigured) {
-    const { error } = await untypedSupabase.rpc("cast_election_vote", {
-      _election_id: params.electionId,
-      _candidate_id: params.candidateId,
-    });
-    if (!error) {
-      emitSync("elections");
-      return { ok: true };
-    }
-    if (!error.message.includes("does not exist")) {
-      return { ok: false, error: error.message };
-    }
-  }
-
-  const voteKey = `astu:votes:${params.userId || "anon"}`;
-  const myVotes = readLocal<Record<string, string>>(voteKey, {});
-  if (myVotes[params.electionId]) {
-    return { ok: false, error: "You have already voted in this sector election." };
-  }
-  myVotes[params.electionId] = params.candidateId;
-  writeLocal(voteKey, myVotes, "elections");
-
-  const current = readLocal<IntegratedElection[]>("astu:elections", DEFAULT_ELECTIONS);
-  writeLocal(
-    "astu:elections",
-    current.map((e) =>
-      e.id === params.electionId
-        ? {
-            ...e,
-            candidates: e.candidates.map((c) =>
-              c.id === params.candidateId ? { ...c, vote_count: c.vote_count + 1 } : c
-            ),
-          }
-        : e
-    ),
-    "elections"
-  );
+export async function castVerifiedVote(params: { electionId: string; candidateId: string; userId?: string | null }): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured) return { ok: false, error: "Sign in to cast a ballot." };
+  const { data, error } = await supabase.rpc("cast_election_vote", { _election_id: params.electionId, _candidate_id: params.candidateId });
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "Your ballot was not recorded. Please try again." };
+  emitSync("elections");
   return { ok: true };
 }

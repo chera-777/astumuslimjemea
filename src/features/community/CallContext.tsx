@@ -26,6 +26,11 @@ import { callingService } from "./callingService";
 import { WebRTCManager, type FacingMode, type PeerConnectionStatus } from "./webrtcClient";
 import type { CommunityUser, Conversation } from "./types";
 
+async function sendCallSignal(callId: string, event: string, payload: import("@/integrations/supabase/types").Json) {
+  const { error } = await supabase.rpc("send_call_signal", { _call_id: callId, _event: event, _payload: payload });
+  if (error) throw error;
+}
+
 interface CallContextValue {
   activeCall: CallRecord | null;
   callHistory: CallRecord[];
@@ -154,6 +159,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
         useBackend,
       });
       setCallHistory(list);
+    } catch {
+      setCallHistory([]);
+      toast.error("Could not load your call history. Please try again.");
     } finally {
       setHistoryLoading(false);
     }
@@ -237,30 +245,21 @@ export function CallProvider({ children }: { children: ReactNode }) {
       }
 
       const channel = supabase.channel(`rtc-call:${callId}`, {
-        config: { broadcast: { self: false } },
+        config: { private: true, broadcast: { self: false } },
       });
 
       rtc.setSignalSender({
         sendOffer: (targetUserId, sdp) => {
-          void channel.send({
-            type: "broadcast",
-            event: "rtc:offer",
-            payload: { fromUserId: currentUserId, targetUserId, sdp },
-          });
+          void sendCallSignal(callId, "rtc:offer", { targetUserId, sdp: JSON.parse(JSON.stringify(sdp)) })
+            .catch(() => setMediaError("Could not send the call connection signal. Please reconnect."));
         },
         sendAnswer: (targetUserId, sdp) => {
-          void channel.send({
-            type: "broadcast",
-            event: "rtc:answer",
-            payload: { fromUserId: currentUserId, targetUserId, sdp },
-          });
+          void sendCallSignal(callId, "rtc:answer", { targetUserId, sdp: JSON.parse(JSON.stringify(sdp)) })
+            .catch(() => setMediaError("Could not send the call connection signal. Please reconnect."));
         },
         sendIceCandidate: (targetUserId, candidate) => {
-          void channel.send({
-            type: "broadcast",
-            event: "rtc:ice",
-            payload: { fromUserId: currentUserId, targetUserId, candidate },
-          });
+          void sendCallSignal(callId, "rtc:ice", { targetUserId, candidate: JSON.parse(JSON.stringify(candidate)) })
+            .catch(() => setMediaError("Could not send the call connection signal. Please reconnect."));
         },
       });
 
@@ -496,11 +495,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       });
 
       if (signalingChannelRef.current) {
-        await signalingChannelRef.current.send({
-          type: "broadcast",
-          event: "call:accept",
-          payload: { userId: currentUserId },
-        });
+        await sendCallSignal(targetId, "call:accept", {});
       }
       void refreshHistory();
     },
@@ -516,11 +511,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       }
 
       if (signalingChannelRef.current) {
-        await signalingChannelRef.current.send({
-          type: "broadcast",
-          event: "call:decline",
-          payload: { userId: currentUserId },
-        });
+        await sendCallSignal(targetId, "call:decline", {});
       }
 
       await callingService.updateCallStatus({
@@ -553,11 +544,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     });
 
     if (signalingChannelRef.current) {
-      await signalingChannelRef.current.send({
-        type: "broadcast",
-        event: "call:end",
-        payload: { userId: currentUserId },
-      });
+      await sendCallSignal(curr.id, "call:end", {});
     }
 
     await callingService.updateCallStatus({

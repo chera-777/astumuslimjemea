@@ -34,6 +34,7 @@ export interface MessageAttachment {
   type: AttachmentType;
   name: string;
   url?: string;
+  storagePath?: string;
   sizeBytes?: number;
   durationSec?: number;
   mimeType?: string;

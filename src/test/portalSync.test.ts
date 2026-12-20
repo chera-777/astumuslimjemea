@@ -157,29 +157,11 @@ describe("Cross-portal live synchronization store", () => {
     expect(welfare[0]?.title).toBe("Found: Silver Watch");
   });
 
-  it("syncs Committee elections & enforces single-ballot voting in Student Governance", async () => {
-    const el = await saveElection({
-      universityId: "astu",
-      sectorSlug: "social",
-      title: "Social Sector Amir",
-      division: "brothers",
-      votingDate: "2026-04-25",
-    });
-    const cand = await addElectionCandidate({
-      electionId: el.id,
-      fullName: "Br. Zayd",
-      department: "Civil Eng.",
-      manifesto: "Student welfare first",
-    });
-
-    const firstVote = await castVerifiedVote({ electionId: el.id, candidateId: cand.id, userId: "student-1" });
-    expect(firstVote.ok).toBe(true);
-
-    const dupVote = await castVerifiedVote({ electionId: el.id, candidateId: cand.id, userId: "student-1" });
-    expect(dupVote.ok).toBe(false);
-
-    const all = await fetchElectionsWithCandidates("astu");
-    const updated = all.find((x) => x.id === el.id);
-    expect(updated?.candidates[0]?.vote_count).toBe(1);
+  it("does not simulate saved elections or ballots without a connected backend", async () => {
+    await expect(saveElection({ universityId: "astu", sectorSlug: "social", title: "Social Sector Amir", division: "brothers", votingDate: "2026-04-25" })).rejects.toThrow("Sign in");
+    await expect(addElectionCandidate({ electionId: "election-1", fullName: "Registered student", department: "Civil Engineering", manifesto: "Student welfare" })).rejects.toThrow("Sign in");
+    expect(await castVerifiedVote({ electionId: "election-1", candidateId: "candidate-1" })).toEqual({ ok: false, error: "Sign in to cast a ballot." });
+    expect(await fetchElectionsWithCandidates("astu")).toEqual([]);
+    expect(localStorage.getItem("astu:elections")).toBeNull();
   });
 });

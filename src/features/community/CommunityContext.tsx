@@ -232,17 +232,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   const typingBroadcastChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   const reload = useCallback(async () => {
-    let next;
-    try {
-      next = await repo.getSnapshot();
-    } catch (err) {
-      if (repo === supabaseCommunityRepository) {
-        // Fall back gracefully to mock repository when remote Supabase tables/migrations are unseeded
-        next = await communityRepository.getSnapshot();
-      } else {
-        throw err;
-      }
-    }
+    const next = await repo.getSnapshot();
     if (profile?.full_name) {
       const me = next.users[next.currentUserId];
       if (me) {

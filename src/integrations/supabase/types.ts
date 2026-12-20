@@ -2075,6 +2075,10 @@ export type Database = {
           username: string
         }[]
       }
+      send_call_signal: {
+        Args: { _call_id: string; _event: string; _payload: Json }
+        Returns: undefined
+      }
       update_community_call_status: {
         Args: { _call_id: string; _duration_sec?: number; _status: string }
         Returns: undefined

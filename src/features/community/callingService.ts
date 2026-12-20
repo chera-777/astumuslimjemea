@@ -242,7 +242,9 @@ export const callingService = {
         _callee_ids: calleeIds.length > 0 ? calleeIds : null,
       });
 
-      if (!error && callId) {
+      if (error) throw error;
+      if (!callId) throw new Error("The call was not created.");
+      if (callId) {
         return {
           id: callId,
           conversationId: conversation.id,
@@ -304,12 +306,14 @@ export const callingService = {
         };
       };
 
-      const { data: row } = await client
+      const { data: row, error: callError } = await client
         .from("community_calls")
         .select("*")
         .eq("id", callId)
         .maybeSingle();
 
+      if (callError) throw callError;
+      if (!row) return null;
       if (row) {
         const partsRes = await (supabase as unknown as {
           from: (t: string) => {
@@ -397,7 +401,8 @@ export const callingService = {
         .order("started_at", { ascending: false })
         .limit(50);
 
-      if (!error && Array.isArray(rows) && rows.length > 0) {
+      if (error) throw error;
+      if (Array.isArray(rows)) {
         return rows.map((row) => {
           const callerId = String(row.caller_id);
           const scope = (row.call_scope as CallScope) || "direct";
@@ -437,13 +442,15 @@ export const callingService = {
 
     if (useBackend && isSupabaseConfigured) {
       const rpcStatus = status === "connecting" || status === "reconnecting" ? "active" : status;
-      await (supabase as unknown as {
+      const { error } = await (supabase as unknown as {
         rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }>;
       }).rpc("update_community_call_status", {
         _call_id: callId,
         _status: rpcStatus,
         _duration_sec: durationSec ?? null,
       });
+      if (error) throw error;
+      return null;
     }
 
     const calls = readLocalCalls();
@@ -466,12 +473,14 @@ export const callingService = {
     const { callId, newParticipants, useBackend } = params;
 
     if (useBackend && isSupabaseConfigured && newParticipants.length > 0) {
-      await (supabase as unknown as {
+      const { error } = await (supabase as unknown as {
         rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }>;
       }).rpc("invite_call_participants", {
         _call_id: callId,
         _user_ids: newParticipants.map((p) => p.userId),
       });
+      if (error) throw error;
+      return;
     }
 
     const calls = readLocalCalls();
