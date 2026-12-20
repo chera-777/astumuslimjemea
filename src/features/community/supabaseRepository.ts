@@ -1,6 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { supabase as defaultSupabase } from "@/integrations/supabase/client";
+import { untypedSupabase } from "@/integrations/supabase/untyped";
 import { assertCommitteeAccess } from "./committeeAccess";
 import type {
   ChannelSettings,
@@ -124,11 +123,11 @@ function normalizeChannelSettings(raw: unknown): ChannelSettings {
 }
 
 export class SupabaseCommunityRepository implements ICommunityRepository {
-  private client: SupabaseClient<any, "public", any>;
+  private client: typeof untypedSupabase;
   private cachedUserId: string | null = null;
   private cachedUniversityId: string | null = null;
 
-  constructor(client: SupabaseClient<any, "public", any> = defaultSupabase as unknown as SupabaseClient<any, "public", any>) {
+  constructor(client: typeof untypedSupabase = untypedSupabase) {
     this.client = client;
   }
 

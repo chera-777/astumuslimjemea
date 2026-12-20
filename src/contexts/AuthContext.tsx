@@ -139,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(() => extractOAuthErrorFromUrl());
 
-  const clearOAuthError = useCallback(() => setOAuthError(null), []);
+  const clearOAuthError = useCallback(() => setOauthError(null), []);
 
   const currentUserId = useRef<string | null>(null);
   const inFlightLoadRef = useRef<{ userId: string; promise: Promise<boolean | undefined> } | null>(null);
