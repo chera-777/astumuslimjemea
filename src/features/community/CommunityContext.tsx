@@ -327,8 +327,8 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     }
     dbChannel.on("postgres_changes", { event: "INSERT", schema: "public", table: "user_blocks", filter: `blocker_id=eq.${user.id}` }, scheduleReload).subscribe();
 
-    const typingChannel = supabase
-      .channel(`community-typing-${profile.university_id}`)
+    const typingChannel = activeConversationId ? supabase
+      .channel(`community-typing:${activeConversationId}`, { config: { private: true } })
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         const data = payload as { conversationId?: string; userId?: string } | undefined;
         if (!data?.conversationId || !data?.userId || data.userId === user.id) return;
@@ -345,7 +345,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           }));
         }, 2200);
       })
-      .subscribe();
+      .subscribe() : null;
 
     typingBroadcastChannelRef.current = typingChannel;
 
@@ -353,18 +353,14 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       if (debounceTimer) clearTimeout(debounceTimer);
       typingBroadcastChannelRef.current = null;
       void supabase.removeChannel(dbChannel);
-      void supabase.removeChannel(typingChannel);
+      if (typingChannel) void supabase.removeChannel(typingChannel);
     };
-  }, [isRealtimeBackendActive, profile?.university_id, user?.id, reload, refreshMeetings, conversationIdsKey, messageIdsKey]);
+  }, [isRealtimeBackendActive, profile?.university_id, user?.id, reload, refreshMeetings, conversationIdsKey, messageIdsKey, activeConversationId]);
 
   const sendTyping = useCallback(
     (conversationId: string) => {
       if (!isRealtimeBackendActive || !user?.id || !typingBroadcastChannelRef.current) return;
-      void typingBroadcastChannelRef.current.send({
-        type: "broadcast",
-        event: "typing",
-        payload: { conversationId, userId: user.id },
-      });
+      void supabase.rpc("send_community_typing", { _conversation_id: conversationId });
     },
     [isRealtimeBackendActive, user?.id]
   );

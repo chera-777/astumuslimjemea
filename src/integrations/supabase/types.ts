@@ -2085,6 +2085,10 @@ export type Database = {
         Args: { _call_id: string; _event: string; _payload: Json }
         Returns: undefined
       }
+      send_community_typing: {
+        Args: { _conversation_id: string }
+        Returns: undefined
+      }
       update_community_call_status: {
         Args: { _call_id: string; _duration_sec?: number; _status: string }
         Returns: undefined
