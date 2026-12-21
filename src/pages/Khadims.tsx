@@ -56,9 +56,11 @@ const Khadims = () => {
     void load();
     if (!user || !profile?.university_id) return;
     const filter = `university_id=eq.${profile.university_id}`;
-    const channel = supabase.channel(`student-khadims:${user.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "khadim_registrations", filter }, () => void load())
-      .on("postgres_changes", { event: "*", schema: "public", table: "khadim_schedule", filter }, () => void load()).subscribe();
+    const channel = supabase.channel(`student-khadims:${user.id}:${Math.random().toString(36).slice(2)}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "khadim_registrations", filter: `user_id=eq.${user.id}` }, () => void load())
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "khadim_registrations", filter: `user_id=eq.${user.id}` }, () => void load())
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "khadim_schedule", filter }, () => void load())
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "khadim_schedule", filter }, () => void load()).subscribe();
     window.addEventListener("focus", load);
     return () => { requestId.current++; window.removeEventListener("focus", load); void supabase.removeChannel(channel); };
   }, [load]);

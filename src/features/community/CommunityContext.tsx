@@ -295,6 +295,9 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     void refreshMeetings();
   }, [refreshMeetings]);
 
+  const conversationIdsKey = (snapshot?.conversations ?? []).map(c => c.id).sort().join(",");
+  const messageIdsKey = (snapshot?.messagesByConversation[activeConversationId ?? ""] ?? []).slice(-100).map(m => m.id).sort().join(",");
+
   // Live Supabase Realtime sync (postgres_changes + broadcast typing) when authenticated backend is configured
   useEffect(() => {
     if (!isRealtimeBackendActive || !profile?.university_id || !user?.id) return;
@@ -303,21 +306,26 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     const scheduleReload = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        void reload();
+        void reload().catch(() => toast.error("Could not refresh Community."));
         void refreshMeetings();
       }, 160);
     };
 
-    const dbChannel = supabase
-      .channel(`community-sync-${profile.university_id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "community_messages" }, scheduleReload)
-      .on("postgres_changes", { event: "*", schema: "public", table: "community_message_reactions" }, scheduleReload)
-      .on("postgres_changes", { event: "*", schema: "public", table: "community_poll_votes" }, scheduleReload)
-      .on("postgres_changes", { event: "*", schema: "public", table: "community_conversations" }, scheduleReload)
-      .on("postgres_changes", { event: "*", schema: "public", table: "community_members" }, scheduleReload)
-      .on("postgres_changes", { event: "*", schema: "public", table: "committee_meetings" }, scheduleReload)
-      .on("postgres_changes", { event: "*", schema: "public", table: "user_blocks" }, scheduleReload)
-      .subscribe();
+    const dbChannel = supabase.channel(`community-sync-${user.id}-${Math.random().toString(36).slice(2)}`);
+    for (const event of ["INSERT", "UPDATE"] as const) {
+      dbChannel.on("postgres_changes", { event, schema: "public", table: "community_conversations", filter: `university_id=eq.${profile.university_id}` }, scheduleReload);
+      dbChannel.on("postgres_changes", { event, schema: "public", table: "community_members", filter: `user_id=eq.${user.id}` }, scheduleReload);
+      dbChannel.on("postgres_changes", { event, schema: "public", table: "committee_meetings", filter: `university_id=eq.${profile.university_id}` }, scheduleReload);
+      for (const id of conversationIdsKey.split(",").filter(Boolean)) {
+        dbChannel.on("postgres_changes", { event, schema: "public", table: "community_messages", filter: `conversation_id=eq.${id}` }, scheduleReload);
+        dbChannel.on("postgres_changes", { event, schema: "public", table: "community_members", filter: `conversation_id=eq.${id}` }, scheduleReload);
+      }
+    }
+    for (const id of messageIdsKey.split(",").filter(Boolean)) {
+      dbChannel.on("postgres_changes", { event: "INSERT", schema: "public", table: "community_message_reactions", filter: `message_id=eq.${id}` }, scheduleReload);
+      dbChannel.on("postgres_changes", { event: "INSERT", schema: "public", table: "community_poll_votes", filter: `message_id=eq.${id}` }, scheduleReload);
+    }
+    dbChannel.on("postgres_changes", { event: "INSERT", schema: "public", table: "user_blocks", filter: `blocker_id=eq.${user.id}` }, scheduleReload).subscribe();
 
     const typingChannel = supabase
       .channel(`community-typing-${profile.university_id}`)
@@ -347,7 +355,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       void supabase.removeChannel(dbChannel);
       void supabase.removeChannel(typingChannel);
     };
-  }, [isRealtimeBackendActive, profile?.university_id, user?.id, reload, refreshMeetings]);
+  }, [isRealtimeBackendActive, profile?.university_id, user?.id, reload, refreshMeetings, conversationIdsKey, messageIdsKey]);
 
   const sendTyping = useCallback(
     (conversationId: string) => {

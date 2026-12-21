@@ -1534,6 +1534,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          academic_school: string | null
           batch_year: string | null
           bio: string | null
           created_at: string
@@ -1552,6 +1553,7 @@ export type Database = {
           online_status: string
           phone: string | null
           profile_photo_url: string | null
+          semester: string | null
           student_id: string | null
           university_id: string
           updated_at: string
@@ -1560,6 +1562,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          academic_school?: string | null
           batch_year?: string | null
           bio?: string | null
           created_at?: string
@@ -1578,6 +1581,7 @@ export type Database = {
           online_status?: string
           phone?: string | null
           profile_photo_url?: string | null
+          semester?: string | null
           student_id?: string | null
           university_id: string
           updated_at?: string
@@ -1585,6 +1589,7 @@ export type Database = {
           xp?: number
         }
         Update: {
+          academic_school?: string | null
           batch_year?: string | null
           bio?: string | null
           created_at?: string
@@ -1603,6 +1608,7 @@ export type Database = {
           online_status?: string
           phone?: string | null
           profile_photo_url?: string | null
+          semester?: string | null
           student_id?: string | null
           university_id?: string
           updated_at?: string
