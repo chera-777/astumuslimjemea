@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Crown, Eye, EyeOff, KeyRound, ShieldCheck, Users } from "lucide-react";
 import { NatureHeader, NatureLeaves } from "@/components/auth/NatureShell";
 import * as supabaseModule from "@/integrations/supabase/client";
+import type { untypedSupabase } from "@/integrations/supabase/untyped";
 import { canSignInToPortal, portalHome, type StaffPortal } from "@/lib/portalAccess";
 import type { UnitMembershipRecord } from "@/lib/portalRBAC";
 import {
@@ -16,7 +17,7 @@ import {
   signInPreviewStaff,
 } from "@/lib/previewAuthStore";
 
-const supabase = supabaseModule.supabase;
+const supabase = supabaseModule.supabase as typeof untypedSupabase;
 const isPreviewSandbox = () =>
   Object.prototype.hasOwnProperty.call(supabaseModule, "isSupabaseConfigured") &&
   (supabaseModule as { isSupabaseConfigured?: boolean }).isSupabaseConfigured === false;

@@ -39,7 +39,10 @@ describe("Supabase migration integrity & 21-portal convergence", () => {
 
   it("positions 20261217000000 after 20261216181737 and converges all missing schema & RPCs", () => {
     const files = fs.readdirSync(MIGRATIONS_DIR).sort();
-    expect(files[files.length - 1]).toBe("20261217000000_complete_21_portal_bootstrap_hardening.sql");
+    const hardeningIndex = files.indexOf("20261217000000_complete_21_portal_bootstrap_hardening.sql");
+    const earlierIndex = files.findIndex((file) => file.startsWith("20261216181737_"));
+    expect(earlierIndex).toBeGreaterThanOrEqual(0);
+    expect(hardeningIndex).toBeGreaterThan(earlierIndex);
 
     const finalSql = readMigration("20261217000000_");
     for (const required of [

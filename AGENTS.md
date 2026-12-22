@@ -10,3 +10,7 @@
 - Resolve canonical home destinations through the shared assigned-role resolver; staff forms independently authenticate and verify database roles, while RLS remains the authority for management actions.
 - Keep profile editing in one allowlisted editor shared by Profile and completion prompts; never submit protected entitlement, verification, role, or university fields from student forms.
 - Keep authentication steps short with height-aware layouts rather than scroll containers or clipping; staff authentication does not share student registration controls.- Scope student groups by optional department and class year in the database visibility check (blank = whole university); Khadim shifts stay university-wide. Why: department matching must hold even if the frontend is bypassed.
+- Keep the 14-service catalog in src/lib/universityServices.ts and render dedicated pages through /services/:serviceSlug; this keeps grid links, details and real requests aligned.
+- Place privileged community and election operations in private functions behind authenticated invoker wrappers; this preserves checked ownership without exposing privileged functions directly.
+- Use private member-authorized topics for call signaling and typing, and private signed attachment URLs; conversation data must not leak through public channels or file links.
+- Connected elections, calls and service requests fail visibly rather than falling back to browser-stored sample records; otherwise the app can falsely claim a save or vote succeeded.
