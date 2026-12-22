@@ -49,10 +49,28 @@ async function resolveUniversityUuid(
   return (fallback?.id as string | undefined) ?? null;
 }
 
+async function constantTimeSecretMatch(provided: string, expected: string): Promise<boolean> {
+  if (!provided || !expected) return false;
+  const encoder = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(provided)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+  ]);
+  const bytesA = new Uint8Array(hashA);
+  const bytesB = new Uint8Array(hashB);
+  if (bytesA.length !== bytesB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bytesA.length; i += 1) {
+    diff |= bytesA[i] ^ bytesB[i];
+  }
+  return diff === 0;
+}
+
 async function checkBootstrapReadiness(
   adminClient: SupabaseClient,
   configuredSecret: string
 ) {
+  const secretConfigured = configuredSecret.length > 0;
   const { data: existingSuperAdmins, error: checkErr } = await adminClient
     .from("profiles")
     .select("id")
@@ -68,7 +86,8 @@ async function checkBootstrapReadiness(
     return {
       schemaReady: !schemaMissing,
       hasSuperAdmin: false,
-      secretRequired: configuredSecret.length > 0,
+      secretRequired: true,
+      secretConfigured,
       error: schemaMissing
         ? "Database schema is missing required Master Super Admin columns (profiles.is_super_admin / profiles.is_active). Run `supabase db push` with the latest migrations before initializing."
         : checkErr.message,
@@ -79,7 +98,8 @@ async function checkBootstrapReadiness(
   return {
     schemaReady: true,
     hasSuperAdmin: (existingSuperAdmins?.length ?? 0) > 0,
-    secretRequired: configuredSecret.length > 0,
+    secretRequired: true,
+    secretConfigured,
     error: null,
     status: 200,
   };
@@ -129,6 +149,16 @@ serve(async (req) => {
       return jsonResponse({ error: readiness.error, schemaReady: readiness.schemaReady }, readiness.status);
     }
 
+    if (!configuredSecret) {
+      return jsonResponse(
+        {
+          error:
+            "Master Super Admin setup is locked: SUPER_ADMIN_BOOTSTRAP_SECRET is not configured in Supabase Edge Function secrets.",
+        },
+        503
+      );
+    }
+
     if (readiness.hasSuperAdmin) {
       return jsonResponse(
         {
@@ -150,7 +180,7 @@ serve(async (req) => {
     const rawUniversityId = String(body.universityId ?? "ASTU").trim() || "ASTU";
     const gender = body.gender === "female" ? "female" : "male";
 
-    if (configuredSecret && bootstrapSecret !== configuredSecret) {
+    if (!(await constantTimeSecretMatch(bootstrapSecret, configuredSecret))) {
       return jsonResponse({ error: "Invalid bootstrap authorization secret." }, 403);
     }
 

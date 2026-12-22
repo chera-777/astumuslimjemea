@@ -37,12 +37,12 @@ describe("Supabase migration integrity & 21-portal convergence", () => {
     expect(m181018).toContain("CREATE OR REPLACE FUNCTION public.get_community_directory()");
   });
 
-  it("positions 20261217000000 after 20261216181737 and converges all missing schema & RPCs", () => {
+  it("positions 20261217000000 after 20261216181737 and converges all missing schema, storage & 21-portal RPCs", () => {
     const files = fs.readdirSync(MIGRATIONS_DIR).sort();
-    const hardeningIndex = files.indexOf("20261217000000_complete_21_portal_bootstrap_hardening.sql");
-    const earlierIndex = files.findIndex((file) => file.startsWith("20261216181737_"));
-    expect(earlierIndex).toBeGreaterThanOrEqual(0);
-    expect(hardeningIndex).toBeGreaterThan(earlierIndex);
+    const idx181737 = files.findIndex((f) => f.startsWith("20261216181737_"));
+    const idx121700 = files.indexOf("20261217000000_complete_21_portal_bootstrap_hardening.sql");
+    expect(idx181737).toBeGreaterThan(-1);
+    expect(idx121700).toBeGreaterThan(idx181737);
 
     const finalSql = readMigration("20261217000000_");
     for (const required of [
@@ -69,15 +69,40 @@ describe("Supabase migration integrity & 21-portal convergence", () => {
       "public.protect_profile_fields()",
       "public.enforce_portal_membership_rules()",
       "public.guard_unit_membership()",
+      "('amir_sector', 'main'",
+      "('amir_sector', 'qiraat'",
+      "('amir_sector', 'academic'",
+      "('amir_sector', 'financial'",
+      "('amir_sector', 'social'",
+      "('amir_sector', 'dawah'",
+      "('amir_sector', 'tarbiyah'",
+      "('committee', 'election'",
+      "('committee', 'khadim'",
+      "('committee', 'welfare'",
+      "('committee', 'audit'",
+      "('committee', 'ethics'",
+      "private.can_access_community_attachment",
     ]) {
       expect(finalSql).toContain(required);
     }
+
+    // Must drop permissive community-attachments policy rather than leaving it active
+    expect(finalSql).not.toContain('CREATE POLICY "Authenticated read community attachments"');
   });
 
-  it("configures verify_jwt = false for public pre-auth Edge Functions", () => {
+  it("configures verify_jwt = false for pre-auth Edge Functions while failing closed on bootstrap secret", () => {
     const toml = fs.readFileSync(CONFIG_PATH, "utf8");
     expect(toml).toContain('project_id = "vipijigpdrfhnpbszfql"');
     expect(toml).toMatch(/\[functions\.bootstrap-super-admin\][\s\S]*verify_jwt\s*=\s*false/);
     expect(toml).toMatch(/\[functions\.prayer-times-cache\][\s\S]*verify_jwt\s*=\s*false/);
+
+    const bootstrapFn = fs.readFileSync(
+      path.join(ROOT, "supabase", "functions", "bootstrap-super-admin", "index.ts"),
+      "utf8"
+    );
+    expect(bootstrapFn).toContain("SUPER_ADMIN_BOOTSTRAP_SECRET");
+    expect(bootstrapFn).toContain("if (!configuredSecret)");
+    expect(bootstrapFn).toContain("constantTimeSecretMatch");
+    expect(bootstrapFn).toContain("SHA-256");
   });
 });

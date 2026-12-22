@@ -235,25 +235,29 @@ VALUES (
 ON CONFLICT (id) DO NOTHING;
 
 DROP POLICY IF EXISTS "Authenticated read community attachments" ON storage.objects;
-CREATE POLICY "Authenticated read community attachments"
-  ON storage.objects FOR SELECT TO authenticated
-  USING (bucket_id = 'community-attachments');
-
 DROP POLICY IF EXISTS "Users upload own community attachments" ON storage.objects;
-CREATE POLICY "Users upload own community attachments"
-  ON storage.objects FOR INSERT TO authenticated
-  WITH CHECK (
-    bucket_id = 'community-attachments'
-    AND (storage.foldername(name))[1] = auth.uid()::text
-  );
-
 DROP POLICY IF EXISTS "Users delete own community attachments" ON storage.objects;
-CREATE POLICY "Users delete own community attachments"
-  ON storage.objects FOR DELETE TO authenticated
-  USING (
-    bucket_id = 'community-attachments'
-    AND (storage.foldername(name))[1] = auth.uid()::text
-  );
+
+DO $$
+BEGIN
+  IF to_regprocedure('private.can_access_community_attachment(text,boolean)') IS NOT NULL THEN
+    DROP POLICY IF EXISTS community_attachment_read ON storage.objects;
+    CREATE POLICY community_attachment_read ON storage.objects FOR SELECT TO authenticated
+      USING (bucket_id = 'community-attachments' AND private.can_access_community_attachment(name, false));
+
+    DROP POLICY IF EXISTS community_attachment_upload ON storage.objects;
+    CREATE POLICY community_attachment_upload ON storage.objects FOR INSERT TO authenticated
+      WITH CHECK (bucket_id = 'community-attachments' AND private.can_access_community_attachment(name, true));
+
+    DROP POLICY IF EXISTS community_attachment_remove ON storage.objects;
+    CREATE POLICY community_attachment_remove ON storage.objects FOR DELETE TO authenticated
+      USING (
+        bucket_id = 'community-attachments'
+        AND (storage.foldername(name))[1] = (SELECT auth.uid())::text
+        AND private.can_access_community_attachment(name, false)
+      );
+  END IF;
+END $$;
 
 DROP POLICY IF EXISTS "Owner or admin read id_cards" ON storage.objects;
 CREATE POLICY "Owner or admin read id_cards"

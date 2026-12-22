@@ -312,7 +312,6 @@ function FirstRunSuperAdminSetupForm({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [bootstrapSecret, setBootstrapSecret] = useState("");
-  const [showSecretField, setShowSecretField] = useState(secretRequired);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -446,10 +445,10 @@ function FirstRunSuperAdminSetupForm({
         </div>
       </div>
 
-      {!isPreviewSandbox() && (showSecretField ? (
+      {!isPreviewSandbox() && (
         <div className="space-y-1">
           <Label htmlFor="sa-secret" className="text-xs">
-            Bootstrap Secret {secretRequired ? "(required by server)" : "(optional)"}
+            Bootstrap Secret (required by server)
           </Label>
           <Input
             id="sa-secret"
@@ -457,20 +456,12 @@ function FirstRunSuperAdminSetupForm({
             required={secretRequired}
             value={bootstrapSecret}
             onChange={(e) => setBootstrapSecret(e.target.value)}
-            placeholder={secretRequired ? "Enter server bootstrap secret" : "Optional Edge Function secret"}
+            placeholder="Enter SUPER_ADMIN_BOOTSTRAP_SECRET"
             disabled={busy}
             className="h-9 text-xs"
           />
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setShowSecretField(true)}
-          className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        >
-          Have a server bootstrap secret?
-        </button>
-      ))}
+      )}
 
       {error && (
         <p role="alert" className="text-xs text-destructive break-words">
@@ -516,7 +507,7 @@ export function StaffAuthDialog({
   const [portal, setPortal] = useState<StaffPortal>(defaultPortal);
   const [busy, setBusy] = useState(false);
   const [superAdminExists, setSuperAdminExists] = useState<boolean>(true);
-  const [secretRequired, setSecretRequired] = useState<boolean>(false);
+  const [secretRequired, setSecretRequired] = useState<boolean>(true);
   const [backendSetupNotice, setBackendSetupNotice] = useState<string | null>(null);
   const [showBootstrap, setShowBootstrap] = useState(false);
   const navigate = useNavigate();
@@ -536,6 +527,7 @@ export function StaffAuthDialog({
       return;
     }
     if (isSupabaseExplicitlyReady()) {
+      setSecretRequired(true);
       void (async () => {
         try {
           if (typeof supabase?.rpc === "function") {
@@ -552,14 +544,19 @@ export function StaffAuthDialog({
                     schemaReady?: boolean;
                     hasSuperAdmin?: boolean;
                     secretRequired?: boolean;
+                    secretConfigured?: boolean;
                     error?: string | null;
                   };
                   if (typeof status.hasSuperAdmin === "boolean") {
                     setSuperAdminExists(status.hasSuperAdmin);
                   }
-                  setSecretRequired(Boolean(status.secretRequired));
+                  setSecretRequired(status.secretRequired !== false);
                   if (status.schemaReady === false && status.error) {
                     setBackendSetupNotice(status.error);
+                  } else if (status.secretConfigured === false && status.hasSuperAdmin === false) {
+                    setBackendSetupNotice(
+                      "Set SUPER_ADMIN_BOOTSTRAP_SECRET in Supabase Edge Function secrets and deploy bootstrap-super-admin before initializing Master Super Admin."
+                    );
                   }
                 }
               }
